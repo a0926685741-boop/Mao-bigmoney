@@ -1,0 +1,29 @@
+name: night
+# 夜盤劇本：夜盤 05:00 收盤後抓一次，開盤前（盤前摘要之前）再確認一次
+on:
+  schedule:
+    - cron: "20 21 * * 0-4"   # 台灣時間 週一～週五 05:20
+    - cron: "30 23 * * 0-4"   # 台灣時間 週一～週五 07:30
+  workflow_dispatch:
+concurrency:
+  group: repo-write
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  night:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python night.py
+      - run: |
+          git config user.name "bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add night.json track/night_hist.csv
+          git diff --cached --quiet && exit 0
+          git commit -m "night"
+          for i in 1 2 3 4 5; do git pull --rebase origin main && git push && break; sleep $((RANDOM % 10 + 5)); done

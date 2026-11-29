@@ -11,7 +11,7 @@ https://a0926685741-boop.github.io/Mao-bigmoney/
 |---|---|
 | `index.html` | 監盤首頁與個股頁：K 線、壓力支撐、停損停利、散戶體溫計、釘選 |
 | `screener.html` | 選股：週K潛伏與進場條件，必要／加分／忽略可切換，預設值讀 `rules.json` |
-| `perf.html` | 成效紀錄：選股結果 5 日、20 日後的報酬，二日效率準則，各條件有沒有用 |
+| `perf.html` | 成效紀錄：選股結果 5 日、20 日後的報酬，二日效率準則，各條件有沒有用，夜盤劇本驗證 |
 | `warrant.html` | 權證查詢與排行：IV、Delta、槓桿、差槓比 |
 | `premarket.html` | 盤前摘要：美股、夜盤、外資期貨、匯率、融資、釘選股、新聞 |
 
@@ -31,7 +31,8 @@ https://a0926685741-boop.github.io/Mao-bigmoney/
 | `track` | 19:10、23:40 | `track.py` | `track/picks.csv`、`track/perf.json` |
 | `update-chip` | 17:30、21:30 | `chip.py` | `chip.json`（散戶多空比、大盤融資） |
 | `update-warrant` | 18:30、20:30 | `warrant.py` | `warrants.json`、`warrant_hist.json` |
-| `premarket` | 07:50、08:20 | 寫在 workflow 裡 | `premarket.html`、`premarket.json` |
+| `night` | 05:20、07:30 | `night.py` | `night.json`、`track/night_hist.csv`（夜盤劇本與統計驗證） |
+| `premarket` | 07:50、08:20 | `premarket.py` | `premarket.html`、`premarket.json` |
 | `update-market` | 每 15 分鐘 | `market.py` | `market.json`（指數小欄位） |
 | `probe-night` | 只能手動 | `probe_night.py` | `probe_night.txt`（一次性探測，確認後刪除） |
 
@@ -45,3 +46,12 @@ https://a0926685741-boop.github.io/Mao-bigmoney/
 ## 金鑰
 
 只有一個：`FINMIND_TOKEN`，放在 Settings → Secrets and variables → Actions。之後加 Telegram 推播時，`TELEGRAM_BOT_TOKEN`、`TELEGRAM_CHAT_ID` 也放同一個地方。
+
+## 夜盤劇本
+
+依「夜盤漲跌、夜盤量佔比、外資夜盤多空淨額」分成 ①🟢順風、②🟡先別追、③🔴逆風、④🔵等低接、⚪訊號弱。門檻在 `rules.json` 的 `night`。
+
+- 日期規則：期交所標「D」的盤後列＝D 日盤之前那一晚。
+- 量佔比＝D 夜盤量 ÷（前一交易日日盤量＋D 夜盤量），各月份合計。
+- 外資夜盤淨額：期交所「三大法人－區分各期貨契約」盤後交易時段下載，約可回溯 3 年。
+- `perf.html` 會統計每種劇本過去照劇本走的比例，並跟「只看夜盤方向」的對照組比較，門檻也會分前後兩段時間交叉驗證。

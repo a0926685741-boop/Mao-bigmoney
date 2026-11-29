@@ -17,7 +17,7 @@ h1{font-size:16px;margin:0}a{color:var(--ac);text-decoration:none}small,.m{color
 </style></head><body>
 <header><h1>選股</h1><span><a href="perf.html">成效</a>｜<a href="index.html">監盤 ›</a> <small id="upd"></small></span></header>
 <div class="w">
-<details class="pn" open><summary>條件設定（點按鈕切換：必要／加分／忽略）</summary><div id="tl" class="seg" style="align-items:center;flex-wrap:wrap"></div><div id="cf"></div></details>
+<div id="nt"></div><details class="pn" open><summary>條件設定（點按鈕切換：必要／加分／忽略）</summary><div id="tl" class="seg" style="align-items:center;flex-wrap:wrap"></div><div id="cf"></div></details>
 <div id="sum" class="m" style="margin-bottom:8px"></div><div id="rs" class="grid"></div></div>
 <script>
 const $=s=>document.querySelector(s);
@@ -43,7 +43,13 @@ function run(){const ks=CD.filter(x=>x.length>1).map(x=>x[0]).filter(k=>cfg[k]!=
  $('#rs').innerHTML=rows.slice(0,60).map(({c,s,sc,v})=>{const d=s.d,L=d[d.length-1],P=d[d.length-2]||L,q=s.sc,h=s.hmm;
   const bd=ks.map(k=>`<span class="b ${v[k]===true?'y':v[k]===false?'n':'u'}">${v[k]===true?'✓':v[k]===false?'✗':'—'} ${SH[k]}${cfg[k]==='must'?'*':''}</span>`).join('');
   const ex=[`頻寬 ${q.bw}%`,`離頸線 ${q.dist}%`,q.tb3!=null?`投信3日 ${q.tb3} 張`:'',q.tb1!=null?`今日投本比 ${q.tb1}%`:'',q.yoy&&q.yoy.length?`營收YoY ${q.yoy.join('→')}%`:'',q.grp?`${q.grp.n} ${q.grp.avg>0?'+':''}${q.grp.avg}%`:''].filter(Boolean).join('｜');
-  return `<div class="pn"><div class="hd"><b>${c} ${s.name||''}</b><span>${L[4]} ${pc((L[4]-P[4])/P[4]*100)}</span></div><small>${s.ind||''}｜命中 ${sc}/${ks.length}｜${h?`HMM ${h.lab[h.now_i]}`:'HMM —'}${s.adj?'':'｜未還原'}</small><div class="bd">${bd}</div><div class="m">${ex}</div><div class="seg"><button onclick="add('${c}')">＋ 監盤清單</button><a href="index.html#${c}">在監盤開啟</a></div></div>`}).join('')||'<div class="pn">沒有符合的股票，請放寬「必要」條件。</div>'}
+  return `<div class="pn"><div class="hd"><b>${c} ${s.name||''}</b> ${ntag(c)}<span>${L[4]} ${pc((L[4]-P[4])/P[4]*100)}</span></div><small>${s.ind||''}｜命中 ${sc}/${ks.length}｜${h?`HMM ${h.lab[h.now_i]}`:'HMM —'}${s.adj?'':'｜未還原'}</small><div class="bd">${bd}</div><div class="m">${ex}</div><div class="seg"><button onclick="add('${c}')">＋ 監盤清單</button><a href="index.html#${c}">在監盤開啟</a></div></div>`}).join('')||'<div class="pn">沒有符合的股票，請放寬「必要」條件。</div>'}
+let NJ=null;
+function ntag(c){if(!NJ||!NJ.today||!NJ.today.label)return'';const r=NJ.corr?NJ.corr[c]:null,lv=r==null?'':r>=0.6?'連動高':r>=0.3?'連動中':'連動低，標籤打折看';return `<span class="b u" title="和加權指數近60日的相關係數 ${r==null?'—':r}">${NJ.today.label.split(' ')[0]}${lv?'｜'+lv:''}</span>`}
+function nightCard(){const t=NJ&&NJ.today;if(!t||!t.date){$('#nt').innerHTML='';return}
+ const f=(x,n=0)=>x==null?'—':(x>0?'+':'')+Number(x).toFixed(n);
+ $('#nt').innerHTML=`<div class="pn"><div class="hd"><b>今日夜盤劇本　${t.label}${t.strength?'（'+t.strength+'）':''}</b><small>${t.date}</small></div><div>${t.text}${t.why&&t.why.length?'<div class="m">'+t.why.join('；')+'</div>':''}</div><div class="m" style="margin-top:4px">夜盤 ${f(t.n_chg)} 點（${f(t.n_pct,2)}%）｜量佔比 ${t.share==null?'—':t.share+'%'}｜外資夜盤淨額 ${f(t.fx)} 口</div>${t.history?`<div class="m">${t.history}</div>`:''}<div class="m">門檻：${NJ.rules.pct_min!=null&&NJ.rules.pct_min!==''?NJ.rules.pct_min+'%':NJ.rules.pts_min+' 點'}、量佔比 ${NJ.rules.vol_share_weak}%、外資 ${NJ.rules.foreign_net_min} 口（rules.json 可改）｜<a href="perf.html#night">看統計驗證 ›</a></div></div>`}
+fetch('night.json?'+Date.now()).then(r=>r.json()).then(j=>{NJ=j;nightCard();if(D)run()}).catch(()=>{});
 function add(c){const w=JSON.parse(localStorage.getItem('watch')||'[]');if(!w.includes(c))w.push(c);localStorage.setItem('watch',JSON.stringify(w));alert(c+' 已加入監盤清單（共 '+w.length+' 檔，存在這個瀏覽器）')}
 fetch('rules.json?'+Date.now()).then(r=>r.json()).then(R=>{if(R&&R.screener&&R.screener.modes){DEF=Object.assign({},R.screener.modes);cfg=Object.assign({},DEF,JSON.parse(localStorage.getItem('scfg')||'{}'))}}).catch(()=>{}).finally(()=>{cf();if(D)run()});fetch('data.json?'+Date.now()).then(r=>r.json()).then(j=>{D=j;$('#upd').textContent='更新 '+j.updated;run()}).catch(e=>$('#sum').textContent='讀取 data.json 失敗：'+e);
 </script></body></html>

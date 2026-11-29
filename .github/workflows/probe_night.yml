@@ -1,0 +1,26 @@
+name: probe-night
+# 一次性探測：只能手動執行，不會自動排程。確認完結果就可以刪掉這個檔案和 probe_night.py
+on:
+  workflow_dispatch:
+concurrency:
+  group: repo-write
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: probe
+        continue-on-error: true
+        run: python3 probe_night.py
+      - name: commit
+        run: |
+          git config user.name "bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add probe_night.txt
+          git diff --cached --quiet && exit 0
+          git commit -m "probe night"
+          for i in 1 2 3 4 5; do git pull --rebase origin main && git push && break; sleep 5; done

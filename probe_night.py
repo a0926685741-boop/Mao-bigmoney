@@ -41,118 +41,93 @@ def safe(name, fn):
 def ymd(d): return d.strftime("%Y/%m/%d")
 
 
-# 1. OpenAPI 有哪些「三大法人／盤後」相關的資料集
-def t1():
-    for u in ("https://openapi.taifex.com.tw/swagger.json", "https://openapi.taifex.com.tw/v1/swagger.json"):
+# ===== 第二版：只查還沒確定的三件事 =====
+
+def ah(a, b, cid="TXF"):
+    st, raw = get("https://www.taifex.com.tw/cht/3/futContractsDateAhDown",
+                  data=urllib.parse.urlencode({"queryStartDate": ymd(a), "queryEndDate": ymd(b), "commodityId": cid}).encode())
+    return [r for r in csv.reader(io.StringIO(dec(raw))) if len(r) > 7 and re.match(r"\d{4}/", r[0])], dec(raw)
+
+
+# A. 外資夜盤淨額：最近 12 天完整內容（跟「11/25 外資夜盤淨空 3,892 口」對照）
+def tA():
+    rows, raw = ah(TODAY - dt.timedelta(12), TODAY)
+    log("欄位：日期,商品,身份別,多方口數,空方口數,多空淨額（口）")
+    for r in rows:
+        if "外資" in r[2]:
+            log("  %s %s %s 多%s 空%s 淨%s" % (r[0], r[1], r[2], r[3], r[5], r[7]))
+    if not rows:
+        log("  沒有資料，原始內容：" + re.sub(r"\s+", " ", raw)[:400])
+
+
+# B. 外資夜盤淨額：歷史能回溯多久、一次能抓多長
+def tB():
+    for a, b in [(TODAY - dt.timedelta(31), TODAY), (TODAY - dt.timedelta(90), TODAY),
+                 (dt.date(2025, 11, 1), dt.date(2025, 11, 30)), (dt.date(2024, 5, 1), dt.date(2024, 5, 31)),
+                 (dt.date(2023, 5, 1), dt.date(2023, 5, 31)), (dt.date(2022, 5, 1), dt.date(2022, 5, 31)),
+                 (dt.date(2021, 5, 1), dt.date(2021, 5, 31)), (dt.date(2020, 5, 1), dt.date(2020, 5, 31))]:
         try:
-            st, b = get(u)
-            j = json.loads(dec(b))
-            paths = list(j.get("paths", {}).keys())
-            log("%s OK，共 %d 個資料集" % (u, len(paths)))
-            for p in paths:
-                if re.search(r"Institutional|AfterHours|Night|AH", p, re.I):
-                    summ = ""
-                    for m in j["paths"][p].values():
-                        summ = (m.get("summary") or m.get("description") or "")[:80]
-                    log("  %s  %s" % (p, summ))
-            return
-        except Exception as e:
-            log("%s 失敗：%s" % (u, e))
-
-
-# 2. 官網「三大法人－區分各期貨契約」夜盤版本：試幾個可能的網址
-def t2():
-    s, e = ymd(TODAY - dt.timedelta(10)), ymd(TODAY)
-    cands = [
-        ("POST", "https://www.taifex.com.tw/cht/3/futContractsDateAhDown", {"queryStartDate": s, "queryEndDate": e, "commodityId": "TXF"}),
-        ("POST", "https://www.taifex.com.tw/cht/3/futContractsDateAh", {"queryType": "1", "queryDate": e, "commodityId": "TXF"}),
-        ("GET", "https://www.taifex.com.tw/cht/3/futContractsDateAh", None),
-        ("POST", "https://www.taifex.com.tw/cht/3/futContractsDateDown", {"queryStartDate": s, "queryEndDate": e, "commodityId": "TXF", "marketCode": "1"}),
-    ]
-    for m, u, d in cands:
-        try:
-            st, b = get(u, data=urllib.parse.urlencode(d).encode() if (m == "POST" and d) else None)
-            t = dec(b)
-            log("%s %s %s → %s，%d bytes，含「外資」=%s，含「盤後/夜盤」=%s" % (m, u.split("/")[-1], d or "", st, len(b), "外資" in t, ("盤後" in t or "夜盤" in t)))
-            body = re.sub(r"<[^>]+>", " ", t) if "<html" in t[:500].lower() else t
-            body = re.sub(r"\s+", " ", body)
-            i = body.find("外資")
-            log("  片段：" + (body[max(0, i - 200): i + 400] if i >= 0 else body[:400]))
-        except Exception as ex:
-            log("%s %s → 失敗 %s" % (m, u.split("/")[-1], ex))
-
-
-# 3. 外資日盤 CSV：盤前程式抓到 0 筆，看原始內容長什麼樣
-def t3():
-    s, e = ymd(TODAY - dt.timedelta(16)), ymd(TODAY)
-    st, b = get("https://www.taifex.com.tw/cht/3/futContractsDateDown",
-                data=urllib.parse.urlencode({"queryStartDate": s, "queryEndDate": e, "commodityId": "TXF"}).encode())
-    t = dec(b); lines = t.splitlines()
-    log("狀態 %s，%d bytes，%d 行" % (st, len(b), len(lines)))
-    for x in lines[:6]: log("  " + x[:200])
-    rows = list(csv.reader(io.StringIO(t)))
-    hit = [r for r in rows if len(r) > 2 and "外資" in r[2]]
-    log("第3欄含「外資」的列：%d；第2欄內容種類：%s" % (len(hit), sorted({r[1] for r in rows if len(r) > 1})[:8]))
-
-
-# 4. 夜盤行情歷史能抓多久（期貨每日行情下載，含盤後列）
-def t4():
-    def one(a, b):
-        st, raw = get("https://www.taifex.com.tw/cht/3/dlFutDataDown",
-                      data=urllib.parse.urlencode({"down_type": "1", "commodity_id": "TX", "queryStartDate": ymd(a), "queryEndDate": ymd(b)}).encode())
-        rows = [r for r in csv.reader(io.StringIO(dec(raw))) if len(r) > 17 and r[1].strip() == "TX" and re.match(r"\d{4}/", r[0])]
-        ses = {}
-        for r in rows: ses[r[17].strip()] = ses.get(r[17].strip(), 0) + 1
-        days = sorted({r[0] for r in rows})
-        return len(rows), ses, days
-    for a, b in [(TODAY - dt.timedelta(31), TODAY), (TODAY - dt.timedelta(95), TODAY - dt.timedelta(60)),
-                 (dt.date(2024, 5, 1), dt.date(2024, 5, 31)), (dt.date(2022, 5, 1), dt.date(2022, 5, 31)),
-                 (dt.date(2020, 5, 1), dt.date(2020, 5, 31)), (TODAY - dt.timedelta(400), TODAY - dt.timedelta(1))]:
-        try:
-            n, ses, days = one(a, b)
-            log("%s~%s：%d 列，時段 %s，交易日 %d 天（%s ~ %s）" % (ymd(a), ymd(b), n, ses, len(days), days[0] if days else "-", days[-1] if days else "-"))
+            rows, raw = ah(a, b)
+            fx = [r for r in rows if "外資" in r[2]]
+            log("%s~%s：外資 %d 筆（%s ~ %s）%s" % (ymd(a), ymd(b), len(fx), fx[0][0] if fx else "-", fx[-1][0] if fx else "-",
+                                                 "" if fx else "原始：" + re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", raw))[:160]))
         except Exception as e:
             log("%s~%s：失敗 %s" % (ymd(a), ymd(b), e))
         time.sleep(1)
 
 
-# 5. 夜盤日期歸屬：看近月「盤後」列的開盤價接的是哪一天日盤的收盤
-def t5():
-    st, raw = get("https://www.taifex.com.tw/cht/3/dlFutDataDown",
-                  data=urllib.parse.urlencode({"down_type": "1", "commodity_id": "TX", "queryStartDate": ymd(TODAY - dt.timedelta(12)), "queryEndDate": ymd(TODAY)}).encode())
-    rows = [r for r in csv.reader(io.StringIO(dec(raw))) if len(r) > 17 and r[1].strip() == "TX" and re.match(r"\d{4}/", r[0])]
-    seen = set()
-    log("欄位：日期,月份,開,高,低,收,漲跌,量,時段（只列每個日期＋時段的近月）")
-    for r in rows:
-        k = (r[0], r[17].strip())
-        if k in seen: continue
-        seen.add(k)
-        log("  %s %s 月份%s 開%s 高%s 低%s 收%s 漲跌%s 量%s" % (r[0], r[17].strip(), r[2].strip(), r[3], r[4], r[5], r[6], r[7], r[9]))
-
-
-# 6. 加權指數：日K 能回溯多久、5 分K 有幾天（用來算 9:00～10:00 走勢）
-def t6():
-    for itv, rng in (("1d", "10y"), ("5m", "60d"), ("30m", "60d")):
+# C. 外資日盤（盤前要的近 5 日未平倉）：原本的下載回傳錯誤頁，看錯誤內容並換幾種問法
+def tC():
+    s, e = ymd(TODAY - dt.timedelta(16)), ymd(TODAY)
+    tries = [
+        ("原本參數", "https://www.taifex.com.tw/cht/3/futContractsDateDown", {"queryStartDate": s, "queryEndDate": e, "commodityId": "TXF"}),
+        ("加 queryType", "https://www.taifex.com.tw/cht/3/futContractsDateDown", {"queryType": "1", "queryStartDate": s, "queryEndDate": e, "commodityId": "TXF"}),
+        ("短區間 7 天", "https://www.taifex.com.tw/cht/3/futContractsDateDown", {"queryStartDate": ymd(TODAY - dt.timedelta(7)), "queryEndDate": e, "commodityId": "TXF"}),
+        ("全部商品", "https://www.taifex.com.tw/cht/3/futContractsDateDown", {"queryStartDate": s, "queryEndDate": e, "commodityId": ""}),
+    ]
+    for name, u, d in tries:
         try:
-            st, b = get("https://query1.finance.yahoo.com/v8/finance/chart/%5ETWII?interval=" + itv + "&range=" + rng)
-            r = json.loads(b)["chart"]["result"][0]; ts = r.get("timestamp") or []
-            f = lambda x: (dt.datetime.utcfromtimestamp(x) + dt.timedelta(hours=8)).strftime("%Y-%m-%d %H:%M")
-            log("^TWII %s/%s：%d 根，%s ~ %s" % (itv, rng, len(ts), f(ts[0]) if ts else "-", f(ts[-1]) if ts else "-"))
-            if itv == "5m" and ts:
-                last_day = f(ts[-1])[:10]
-                bars = [(f(t), r["indicators"]["quote"][0]["open"][i], r["indicators"]["quote"][0]["close"][i]) for i, t in enumerate(ts) if f(t)[:10] == last_day]
-                log("  最後一天前 3 根：%s；10:00 附近：%s" % (bars[:3], [b for b in bars if b[0][11:16] in ("09:55", "10:00")]))
-        except Exception as e:
-            log("^TWII %s 失敗：%s" % (itv, e))
+            st, raw = get(u, data=urllib.parse.urlencode(d).encode(), headers={"Referer": "https://www.taifex.com.tw/cht/3/futContractsDate"})
+            t = dec(raw)
+            rows = [r for r in csv.reader(io.StringIO(t)) if len(r) > 13 and "外資" in r[2]]
+            log("%s → %s，%d bytes，外資列 %d" % (name, st, len(raw), len(rows)))
+            if rows:
+                log("  表頭：" + t.splitlines()[0][:300])
+                for r in rows[-3:]: log("  " + ",".join(x.strip() for x in r[:15]))
+                break
+            log("  內容：" + re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", t))[:300])
+        except Exception as ex:
+            log("%s → 失敗 %s" % (name, ex))
+        time.sleep(1)
+    # 對照：OpenAPI 外資日盤（盤前程式目前用的備援）
+    try:
+        st, b = get("https://openapi.taifex.com.tw/v1/MarketDataOfMajorInstitutionalTradersDetailsOfFuturesContractsBytheDate")
+        j = json.loads(dec(b))
+        fx = [x for x in j if "外資" in json.dumps(x, ensure_ascii=False) and "臺股期貨" in json.dumps(x, ensure_ascii=False)]
+        log("OpenAPI 外資日盤：共 %d 筆，臺股期貨外資：%s" % (len(j), json.dumps(fx[:1], ensure_ascii=False)[:500]))
+    except Exception as e:
+        log("OpenAPI 失敗：%s" % e)
+
+
+# D. 夜盤量佔比要用的量：同一天各月份合計（一般 vs 盤後）
+def tD():
+    st, raw = get("https://www.taifex.com.tw/cht/3/dlFutDataDown",
+                  data=urllib.parse.urlencode({"down_type": "1", "commodity_id": "TX", "queryStartDate": ymd(TODAY - dt.timedelta(8)), "queryEndDate": ymd(TODAY)}).encode())
+    rows = [r for r in csv.reader(io.StringIO(dec(raw))) if len(r) > 17 and r[1].strip() == "TX" and re.match(r"\d{4}/", r[0])]
+    agg = {}
+    for r in rows:
+        if "/" in r[2]: continue  # 跳過價差單
+        k = (r[0], r[17].strip())
+        try: agg[k] = agg.get(k, 0) + int(r[9] or 0)
+        except ValueError: pass
+    for k in sorted(agg): log("  %s %s 各月合計量 %s" % (k[0], k[1], agg[k]))
 
 
 log("=" * 60)
-log("夜盤探測 執行時間 台灣 %s" % TW.strftime("%Y-%m-%d %H:%M"))
-safe("1 OpenAPI 三大法人／盤後資料集清單", t1)
-safe("2 外資夜盤多空淨額（官網候選網址）", t2)
-safe("3 外資日盤 CSV 原始內容（找出盤前抓 0 筆的原因）", t3)
-safe("4 夜盤行情歷史能回溯多久", t4)
-safe("5 夜盤日期歸屬（盤後列接哪一天）", t5)
-safe("6 加權指數日K／5分K 範圍", t6)
+log("夜盤探測 第二版 執行時間 台灣 %s" % TW.strftime("%Y-%m-%d %H:%M"))
+safe("A 外資夜盤淨額 最近 12 天", tA)
+safe("B 外資夜盤淨額 歷史能回溯多久", tB)
+safe("C 外資日盤 為何抓不到、換問法", tC)
+safe("D 夜盤量佔比用的成交量", tD)
 with open("probe_night.txt", "w", encoding="utf-8") as f:
     f.write("\n".join(OUT) + "\n")

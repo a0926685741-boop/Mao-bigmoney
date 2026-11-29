@@ -5,6 +5,7 @@
 #
 # 日期規則（已用 11/25 的數字兩種方法核對）：期交所標「D」的盤後列＝D 日盤「之前」那一晚的夜盤。
 # 夜盤量佔比＝D 夜盤量 ÷（前一個交易日日盤量＋D 夜盤量），各月份合計、不含價差單。
+# 結果用台指期「日盤」同一個契約月份的開盤、收盤來算（Yahoo 的加權指數開盤價常接近昨收，不可靠）。
 import csv, io, json, os, re, statistics as st, time, urllib.parse, urllib.request, datetime as dt
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -16,7 +17,7 @@ UA = {"User-Agent": "Mozilla/5.0", "Accept": "*/*"}
 TW = dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=8)
 TODAY = TW.date()
 HIST_START = dt.date(2023, 6, 1)  # 外資夜盤淨額約從這之後才有（再早期交所回「日期錯誤」）
-COLS = ["date", "prev", "n_chg", "n_close", "n_pct", "n_vol", "d_vol", "share", "fx", "tw_prev", "tw_open", "tw_10", "tw_close"]
+COLS = ["date", "prev", "n_chg", "n_close", "n_pct", "n_vol", "d_vol", "share", "fx", "f_prev", "f_open", "f_close", "tw_905", "tw_10"]
 LOG = []
 
 SCN = {
@@ -75,9 +76,10 @@ def tx_range(a, b):
         for r in csv.reader(io.StringIO(dec(raw))):
             if len(r) > 17 and r[1].strip() == "TX" and re.match(r"\d{4}/", r[0]) and "/" not in r[2]:
                 k = (iso(r[0]), r[17].strip())
-                o = out.setdefault(k, {"close": None, "chg": None, "vol": 0})
+                o = out.setdefault(k, {"close": None, "chg": None, "vol": 0, "month": None, "m": {}})
                 if o["close"] is None:  # 第一列＝近月
-                    o["close"], o["chg"] = fnum(r[6]), fnum(r[7])
+                    o["close"], o["chg"], o["month"] = fnum(r[6]), fnum(r[7]), r[2].strip()
+                o["m"][r[2].strip()] = (fnum(r[3]), fnum(r[6]))  # 各月份 (開盤, 收盤)
                 o["vol"] += int(fnum(r[9]) or 0)
         cur = end + dt.timedelta(days=1)
         time.sleep(0.8)
@@ -121,6 +123,9 @@ def load_hist():
     if not os.path.exists(P_HIST):
         return {}
     with open(P_HIST, encoding="utf-8") as f:
+        if set(COLS) - set(csv.DictReader(f).fieldnames or []):
+            return {}  # 欄位改過，重新完整回補
+        f.seek(0)
         return {r["date"]: {k: (r[k] if k in ("date", "prev") else fnum(r[k]) if r[k] != "" else None) for k in COLS} for r in csv.DictReader(f)}
 
 
@@ -138,12 +143,13 @@ def update_hist():
     log("更新夜盤歷史：從 %s 起%s" % (start, "（第一次，完整回補，約需 2～3 分鐘）" if not H else ""))
     tx = tx_range(start - dt.timedelta(days=10), TODAY)
     ah = ah_range(start, TODAY)
-    daily = {d.strftime("%Y-%m-%d"): (o, c) for d, o, c in yahoo("1d", "5y")}
-    ten = {}
+    ten, t905 = {}, {}
     try:
         for d, o, c in yahoo("5m", "60d"):
             if d.strftime("%H:%M") == "09:55":
                 ten[d.strftime("%Y-%m-%d")] = c  # 09:55 那根的收盤＝10:00 的價格
+            if d.strftime("%H:%M") == "09:00":
+                t905[d.strftime("%Y-%m-%d")] = c  # 09:00 那根的收盤＝09:05 的價格（多數股票已成交）
     except Exception as e:
         log("5 分K 失敗：%s" % e)
     day_dates = sorted(d for d, s in tx if s == "一般")
@@ -154,13 +160,17 @@ def update_hist():
         if not prevs or v["chg"] is None:
             continue
         p = prevs[-1]; dv = tx[(p, "一般")]["vol"]
+        today_day = tx.get((d, "一般"))
+        m = today_day["month"] if today_day else None  # 用當天日盤的近月，前一日也取同一個月份
+        f_open, f_close = (today_day["m"].get(m, (None, None)) if today_day else (None, None))
+        f_prev = tx[(p, "一般")]["m"].get(m, (None, None))[1] if m else None
         ref = v["close"] - v["chg"] if v["close"] is not None else None
         row = {"date": d, "prev": p, "n_chg": v["chg"], "n_close": v["close"],
                "n_pct": round(v["chg"] / ref * 100, 3) if ref else None, "n_vol": v["vol"], "d_vol": dv,
                "share": round(v["vol"] / (v["vol"] + dv) * 100, 1) if (v["vol"] + dv) else None,
                "fx": ah.get(d, (H.get(d) or {}).get("fx")),
-               "tw_prev": daily.get(p, (None, None))[1], "tw_open": daily.get(d, (None, None))[0],
-               "tw_close": daily.get(d, (None, None))[1], "tw_10": ten.get(d, (H.get(d) or {}).get("tw_10"))}
+               "f_prev": f_prev, "f_open": f_open, "f_close": f_close,
+               "tw_905": t905.get(d, (H.get(d) or {}).get("tw_905")), "tw_10": ten.get(d, (H.get(d) or {}).get("tw_10"))}
         H[d] = row
     save_hist(H)
     log("夜盤歷史共 %d 天（%s ~ %s），有外資夜盤淨額 %d 天" % (len(H), min(H) if H else "-", max(H) if H else "-", sum(1 for r in H.values() if r["fx"] is not None)))
@@ -191,13 +201,14 @@ def classify(r, th):
 
 
 def outcome(r):
+    """台指期日盤（同一月份）：開盤缺口＝開盤對前一日收盤；盤中＝收盤對開盤。h1＝加權指數 09:05→10:00"""
     o = {}
-    if r.get("tw_prev") and r.get("tw_open"):
-        o["gap"] = (r["tw_open"] / r["tw_prev"] - 1) * 100
-    if r.get("tw_open") and r.get("tw_close"):
-        o["day"] = (r["tw_close"] / r["tw_open"] - 1) * 100
-    if r.get("tw_open") and r.get("tw_10"):
-        o["h1"] = (r["tw_10"] / r["tw_open"] - 1) * 100
+    if r.get("f_prev") and r.get("f_open"):
+        o["gap"] = (r["f_open"] / r["f_prev"] - 1) * 100
+    if r.get("f_open") and r.get("f_close"):
+        o["day"] = (r["f_close"] / r["f_open"] - 1) * 100
+    if r.get("tw_905") and r.get("tw_10"):
+        o["h1"] = (r["tw_10"] / r["tw_905"] - 1) * 100
     return o
 
 
@@ -335,7 +346,7 @@ def main():
                      "by_scenario": by, "summary": summ, "baseline": baseline(rows, th), "grid": grid(rows, th, minN)},
            "scenarios": {str(k): v for k, v in SCN.items()},
            "corr": correlations(), "log": LOG[-20:],
-           "note": "「照劇本」＝實際走勢跟劇本說的方向一樣。開盤方向看加權指數開盤對前一日收盤；盤中看開盤到收盤；9:00～10:00 只有近 60 天有資料。對照組＝不看外資、只看夜盤方向時，盤中延續夜盤方向的比例；劇本要比對照組準，外資那一項才有用。門檻測試用前 2/3 的日子找、後 1/3 檢查，兩段都準才列出。"}
+           "note": "「照劇本」＝實際走勢跟劇本說的方向一樣。開盤方向與盤中走勢都用台指期日盤（同一契約月份）：開盤看 08:45 開盤對前一日收盤，盤中看開盤到收盤；9–10 點看加權指數 09:05→10:00，只有近 60 天有資料。對照組＝不看外資、只看夜盤方向時，盤中延續夜盤方向的比例；劇本要比對照組準，外資那一項才有用。門檻測試用前 2/3 的日子找、後 1/3 檢查，兩段都準才列出。"}
     with open(P_OUT, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=1)
     log("今天：%s %s" % (today.get("label"), today.get("history", "")))

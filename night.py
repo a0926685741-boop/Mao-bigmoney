@@ -21,11 +21,12 @@ COLS = ["date", "prev", "n_chg", "n_close", "n_pct", "n_vol", "d_vol", "share", 
 LOG = []
 
 SCN = {
-    1: {"tag": "①🟢", "name": "順風", "text": "夜盤漲＋外資淨多：開高，容易續漲", "gap": 1, "day": 1},
-    2: {"tag": "②🟡", "name": "先別追", "text": "夜盤漲＋外資淨空：開高可能被賣下來，等 9:30 後確認", "gap": 1, "day": -1},
-    3: {"tag": "③🔴", "name": "逆風", "text": "夜盤跌＋外資淨空：開低續跌，不要急著抄底", "gap": -1, "day": -1},
-    4: {"tag": "④🔵", "name": "等低接", "text": "夜盤跌＋外資淨多：開低可能反彈，觀察 9:00～10:00 有沒有止跌", "gap": -1, "day": 1},
-    0: {"tag": "⚪", "name": "訊號弱", "text": "門檻沒過，劇本不成立", "gap": 0, "day": 0},
+    # text＝依統計修正後的說法；claim＝講師原本的說法（統計時仍用 day 檢查講師說法有沒有成立）
+    1: {"tag": "①🟢", "name": "開高", "text": "夜盤漲＋外資淨多：開高。開盤後方向沒有統計優勢，不追開盤價", "claim": "開高續漲", "gap": 1, "day": 1},
+    2: {"tag": "②🟡", "name": "開高（外資偏空）", "text": "夜盤漲＋外資淨空：開高。開盤後方向沒有統計優勢，不追開盤價", "claim": "開高走低", "gap": 1, "day": -1},
+    3: {"tag": "③🔴", "name": "逆風", "text": "夜盤跌＋外資淨空：開低，續跌的比例在四種劇本中最高，不要急著抄底", "claim": "開低續跌", "gap": -1, "day": -1},
+    4: {"tag": "④🔵", "name": "開低", "text": "夜盤跌＋外資淨多：開低。反彈沒有統計優勢，等止跌確認再說", "claim": "開低反彈", "gap": -1, "day": 1},
+    0: {"tag": "⚪", "name": "訊號弱", "text": "門檻沒過，劇本不成立", "claim": "", "gap": 0, "day": 0},
 }
 
 
@@ -334,8 +335,8 @@ def main():
     if today.get("code") is not None:
         s = by.get(str(today["code"]), {})
         if today["code"] and s.get("n"):
-            today["history"] = "過去 %d 次：開盤方向照劇本 %s%%、盤中（開盤→收盤）照劇本 %s%%%s" % (
-                s["n"], s.get("gap_hit"), s.get("day_hit"), "（樣本少，先別當真）" if s["n"] < minN else "")
+            today["history"] = "過去 %d 次：開盤方向照劇本 %s%%；講師說的「%s」在盤中（開盤→收盤）成立 %s%%，50%% 等於丟銅板%s" % (
+                s["n"], s.get("gap_hit"), SCN[today["code"]]["claim"], s.get("day_hit"), "（樣本少，先別當真）" if s["n"] < minN else "")
     recent = []
     for r in rows[-15:]:
         c, sgt, _ = classify(r, th); o = outcome(r)

@@ -1,0 +1,51 @@
+{
+  "_說明": "Mao-bigmoney 的所有條件與門檻都放在這裡，在 GitHub 網頁上按鉛筆就能改。這個檔案是公開的，絕對不要放金鑰或密碼。改完存檔後，下一次雲端排程就會套用。",
+  "version": 1,
+
+  "screener": {
+    "_說明": "選股條件模式：must＝必要、bonus＝加分、off＝忽略。網頁選股頁會用這裡當預設值；雲端成效紀錄也照這裡算。",
+    "modes": {
+      "c2": "must", "c11": "must", "c13": "must", "c3": "must",
+      "c1": "bonus", "c5": "bonus", "c12": "bonus",
+      "d7": "bonus", "d14": "bonus", "d15": "bonus", "grp": "bonus",
+      "hmm": "off", "dtx": "off"
+    },
+    "dtx_max_pct": 40,
+    "log_top_n": 30
+  },
+
+  "track": {
+    "_說明": "成效紀錄：記下每天的選股結果，之後看 N 個交易日後的報酬。基準＝同一天整個股票池的平均報酬。",
+    "horizons": [5, 20],
+    "min_samples": 20
+  },
+
+  "efficiency": {
+    "_說明": "二日效率準則（權證）：買進後第 days 個交易日收盤，現股漲幅未達 min_gain_pct 或虧損就賣；若沒波動但 30分 MA45 扣抵仍在低價區，再多看 grace_days 天；權證剩餘天數低於 grace_min_days 時不寬限。",
+    "days": 2,
+    "min_gain_pct": 2.0,
+    "grace_days": 1,
+    "grace_min_days": 60,
+    "ma45_ded_bars": 9
+  },
+
+  "exit": {
+    "_說明": "移動停利：現股從買進後最高收盤回落 trail_stop_pct % 提醒；風報比低於 rr_min 的候選股標 ⚠️。",
+    "trail_stop_pct": 5.0,
+    "rr_min": 2.0
+  },
+
+  "night": {
+    "_說明": "夜盤劇本門檻。講師原始值：300 點、量佔比 30%/40%、外資 1,000 口。統計驗證後再調整。",
+    "pts_min": 300,
+    "pct_min": null,
+    "vol_share_weak": 30,
+    "vol_share_strong": 40,
+    "foreign_net_min": 1000
+  },
+
+  "push": {
+    "_說明": "Telegram 推播（之後才啟用）。bot token 與 chat id 放 GitHub Secrets，不放這裡。",
+    "top_n": 3
+  }
+}

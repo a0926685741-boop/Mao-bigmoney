@@ -1,0 +1,42 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>成效紀錄</title>
+<style>
+:root{--bg:#0f1115;--c:#171a21;--l:#2a2f3a;--t:#e5e7eb;--m:#9ca3af;--up:#ef4444;--dn:#22c55e;--ac:#38bdf8;--w:#f59e0b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:14px Arial,"Microsoft JhengHei",sans-serif;padding-bottom:30px}
+header{position:sticky;top:0;background:var(--bg);padding:10px 12px;border-bottom:1px solid var(--l);display:flex;justify-content:space-between;align-items:center;z-index:5}
+h1{font-size:16px;margin:0}h2{font-size:15px;margin:0 0 8px}a{color:var(--ac);text-decoration:none}.m{color:var(--m);font-size:12px}.w{padding:10px}
+.pn{background:var(--c);border:1px solid var(--l);border-radius:8px;padding:10px;margin-bottom:10px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{padding:5px 4px;border-top:1px solid var(--l);text-align:right;font-size:13px}th:first-child,td:first-child{text-align:left}th{color:var(--m);font-weight:400;border-top:0}
+.up{color:var(--up)}.dn{color:var(--dn)}.warn{color:var(--w)}.tw{overflow-x:auto}
+.seg button{border:1px solid var(--l);background:none;color:var(--t);border-radius:6px;padding:6px 12px;margin-right:6px}.seg .on{background:var(--ac);color:#0b1220;font-weight:700}
+</style></head><body>
+<header><h1>成效紀錄</h1><span><a href="screener.html">選股</a>｜<a href="index.html">監盤 ›</a></span></header>
+<div class="w">
+<div class="pn"><div id="hd" class="m">讀取中…</div><div class="seg" id="seg" style="margin-top:8px"></div></div>
+<div id="app"></div>
+<div class="pn m" id="note"></div>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+const pc=v=>v==null?'—':`<span class="${v>0?'up':v<0?'dn':''}">${v>0?'+':''}${v.toFixed(2)}%</span>`;
+const pt=v=>v==null?'—':v.toFixed(1)+'%';
+let P=null,H=null;
+function few(o){return !o||!o.n||o.n<P.min_samples}
+function row(name,o){if(!o||!o.n)return `<tr><td>${name}</td><td colspan="5" class="m">還沒有資料</td></tr>`;
+ return `<tr><td>${name}${few(o)?' <span class="warn">樣本少</span>':''}</td><td>${o.n}</td><td>${pt(o.win)}</td><td>${pc(o.avg)}</td><td>${pc(o.med)}</td><td>${pc(o.excess)}</td></tr>`}
+const head='<tr><th></th><th>筆數</th><th>勝率</th><th>平均</th><th>中位數</th><th>贏基準</th></tr>';
+function draw(){const n=String(H);let h='';
+ h+=`<div class="pn"><h2>選股結果 ${n} 日後</h2><div class="tw"><table>${head}${row('通過必要條件',P.horizons[n])}</table></div><div class="m">「贏基準」＝平均每筆比同一天整個股票池多賺幾 %。正的才代表選股有用。</div></div>`;
+ const e=P.efficiency[n];
+ h+=`<div class="pn"><h2>二日效率準則（${n} 日比較）</h2><div class="tw"><table>${head}${row('照準則出場',e&&e.rule)}${row('抱滿 '+n+' 日',e&&e.hold)}</table></div><div class="m">${e?`有 ${pt(e.cut_pct)} 的單在第 2 天被準則砍掉。`+e.note:''}</div></div>`;
+ const bs=P.by_score[n]||{};
+ h+=`<div class="pn"><h2>依命中數</h2><div class="tw"><table>${head}${Object.keys(bs).map(k=>row('命中 '+k+' 條',bs[k])).join('')||'<tr><td class="m">還沒有資料</td></tr>'}</table></div></div>`;
+ const bc=P.by_condition[n]||{};const ks=Object.keys(bc).sort((a,b)=>((bc[b].hit.avg??-99)-(bc[b].miss.avg??0))-((bc[a].hit.avg??-99)-(bc[a].miss.avg??0)));
+ h+=`<div class="pn"><h2>各條件單獨看（整個股票池）</h2><div class="tw"><table><tr><th>條件</th><th>模式</th><th>命中筆數</th><th>命中平均</th><th>沒命中平均</th><th>差距</th></tr>${ks.map(k=>{const c=bc[k],d=c.hit.n&&c.miss.n?c.hit.avg-c.miss.avg:null;return `<tr><td>${c.name}${few(c.hit)?' <span class="warn">樣本少</span>':''}</td><td class="m">${{must:'必要',bonus:'加分',off:'忽略'}[c.mode]}</td><td>${c.hit.n||0}</td><td>${pc(c.hit.avg)}</td><td>${pc(c.miss.avg)}</td><td>${pc(d)}</td></tr>`}).join('')}</table></div><div class="m">差距＝命中的股票比沒命中的多賺幾 %。差距穩定為正的條件才有用；差距是負的，代表這個條件反而選到比較差的股票。依差距由大到小排列。</div></div>`;
+ $('#app').innerHTML=h;$('#seg').innerHTML=Object.keys(P.horizons).map(k=>`<button class="${k===n?'on':''}" onclick="H=${k};draw()">${k} 日</button>`).join('')}
+fetch('track/perf.json?'+Date.now()).then(r=>r.json()).then(j=>{P=j;H=Number(Object.keys(j.horizons)[0]||5);
+ $('#hd').innerHTML=`最後記錄 ${j.last_log?j.last_log.date:'—'}（股票池 ${j.last_log?j.last_log.count:0} 檔）｜已累積 ${j.days_logged||0} 個交易日，從 ${j.first_date||'—'} 起｜選股結果共 ${j.picks_logged||0} 筆｜更新 ${j.generated}`;
+ $('#note').textContent=j.note+' 樣本少於 '+j.min_samples+' 筆的結果會標「樣本少」，先別當真。';draw()})
+ .catch(e=>$('#hd').textContent='還沒有成效資料（track/perf.json），等雲端第一次跑完就會出現。');
+</script></body></html>

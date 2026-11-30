@@ -1,0 +1,46 @@
+name: notify
+# 盤後通知：update-data 跑完後自動接著跑，產生 track/notify.txt（Claude App 排程讀取推播）與 track/plans.json；Telegram 為選用
+on:
+  workflow_run:
+    workflows: ["update-data"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "test＝只送測試訊息；send＝送今天的通知；force＝重送今天的通知"
+        type: choice
+        default: send
+        options: [test, send, force]
+concurrency:
+  group: repo-write
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  notify:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: python notify.py fetch
+      - run: node plan.js
+      - name: send
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python notify.py ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'send' }}
+      - run: |
+          git config user.name "bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add track/plans.json track/holdings_data.json track/notify.txt
+          [ -f track/notified.txt ] && git add track/notified.txt
+          git diff --cached --quiet && exit 0
+          git commit -m "notify"
+          for i in 1 2 3 4 5; do git pull --rebase origin main && git push && break; sleep $((RANDOM % 10 + 5)); done

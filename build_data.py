@@ -342,6 +342,9 @@ def stock(sid, start, fundfn, sh, sym):
 def main():
     raw = [l.split("#")[0].strip() for l in open("pool.txt", encoding="utf-8")]
     raw = [p for p in raw if p]
+    if os.path.exists("watch.txt"):   # 持股／釘選股排最前面，FinMind 流量用完前一定先抓到
+        w = [l.split("#")[0].split() for l in open("watch.txt", encoding="utf-8")]
+        raw = [x[0] for x in w if x] + raw
     concepts = json.load(open("concepts.json", encoding="utf-8")) if os.path.exists("concepts.json") else {}
     info = {}
     try:

@@ -33,7 +33,7 @@ def txf_close():  # 備援：期交所每日行情下載（正式介面），取
     except UnicodeDecodeError: txt = raw.decode("big5", "ignore")
     best = None
     for r in csv.reader(io.StringIO(txt)):
-        if len(r) > 17 and r[1].strip() == "TX" and "/" not in r[2] and r[6].strip() not in ("", "-"):
+        if len(r) > 17 and r[1].strip() == "TX" and r[2].strip().isdigit() and r[6].strip() not in ("", "-"):
             # 期交所標「D」的盤後列＝D 日盤之前那一晚，所以同一天裡盤後在前、一般在後
             key = (r[0], 1 if r[17].strip() == "一般" else 0)
             if best is None or key > best[0]:
@@ -47,10 +47,12 @@ def txf_close():  # 備援：期交所每日行情下載（正式介面），取
 
 def txf_any():
     try:
-        return txf()
+        r = txf()
+        if r: return r
+        print("台指期即時報價沒有資料，改用每日行情")
     except Exception as e:
         print("台指期即時報價失敗，改用每日行情：", e)
-        return txf_close()
+    return txf_close()
 
 
 items = []

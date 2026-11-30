@@ -21,7 +21,7 @@ https://a0926685741-boop.github.io/Mao-bigmoney/
 |---|---|
 | `rules.json` | 所有條件與門檻：選股模式、回測天數、二日效率準則、移動停利、夜盤劇本門檻 |
 | `pool.txt` | 股票池，一行一檔，可寫代號或名稱 |
-| `watch.txt` | 釘選股（盤前摘要與每日通知會讀），可在代號後面加買進日，例如 `00631L 2026-11-23` |
+| `watch.txt` | 釘選股與持股（盤前摘要、每日通知、推播會讀）。持股寫「代號 買進日 [進場價]」，例如 `00631L 2026-11-23` 或 `00631L 2026-11-23 27.0`；沒寫進場價就用買進日收盤價 |
 
 ## 自動排程（台灣時間，平日）
 
@@ -29,6 +29,7 @@ https://a0926685741-boop.github.io/Mao-bigmoney/
 |---|---|---|---|
 | `update-data` | 18:30、23:00 | `build_data.py` | `data.json`（個股、籌碼、選股條件） |
 | `track` | 19:10、23:40 | `track.py` | `track/picks.csv`、`track/perf.json` |
+| `notify` | update-data 跑完後自動接著跑 | `notify.py`、`plan.js` | `track/notify.txt`（盤後通知內容）、`track/plans.json`（交易規劃） |
 | `update-chip` | 17:30、21:30 | `chip.py` | `chip.json`（散戶多空比、大盤融資） |
 | `update-warrant` | 18:30、20:30 | `warrant.py` | `warrants.json`、`warrant_hist.json` |
 | `night` | 05:20、07:30 | `night.py` | `night.json`、`track/night_hist.csv`（夜盤劇本與統計驗證） |
@@ -45,7 +46,7 @@ https://a0926685741-boop.github.io/Mao-bigmoney/
 
 ## 金鑰
 
-只有一個：`FINMIND_TOKEN`，放在 Settings → Secrets and variables → Actions。之後加 Telegram 推播時，`TELEGRAM_BOT_TOKEN`、`TELEGRAM_CHAT_ID` 也放同一個地方。
+`FINMIND_TOKEN`，放在 Settings → Secrets and variables → Actions。Telegram 推播是選用的，要用才設 `TELEGRAM_BOT_TOKEN`、`TELEGRAM_CHAT_ID`。程式只從環境變數讀，任何檔案都不寫金鑰。
 
 ## 夜盤劇本
 
@@ -55,3 +56,10 @@ https://a0926685741-boop.github.io/Mao-bigmoney/
 - 量佔比＝D 夜盤量 ÷（前一交易日日盤量＋D 夜盤量），各月份合計。
 - 外資夜盤淨額：期交所「三大法人－區分各期貨契約」盤後交易時段下載，約可回溯 3 年。
 - `perf.html` 會統計每種劇本過去照劇本走的比例，並跟「只看夜盤方向」的對照組比較，門檻也會分前後兩段時間交叉驗證。
+
+## 推播與紀律檢核
+
+每天盤後產生一則通知（`track/notify.txt`），由 Claude App 的「盤後通知」排程在 20:40 推播到手機：
+- **持股紀律**（watch.txt 有寫買進日的）：停損（用買進價算）、二日效率準則（現股第 2 天收盤漲不到 2% 或虧損就提醒賣出；沒波動但 30分 MA45 扣抵在低價區寬限 1 天）、移動停利（從買進後最高收盤回落 5%）。
+- **今日選股前 3 檔**：附交易規劃（停損、T1、風報比，低於 2 標 ⚠️）。交易規劃直接執行 index.html 個股頁的同一套算法，數字跟網頁一致。
+- 門檻都在 `rules.json` 的 `efficiency`、`exit`、`push`。

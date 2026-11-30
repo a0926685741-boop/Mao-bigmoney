@@ -43,8 +43,11 @@ function run(){const ks=CD.filter(x=>x.length>1).map(x=>x[0]).filter(k=>cfg[k]!=
  $('#rs').innerHTML=rows.slice(0,60).map(({c,s,sc,v})=>{const d=s.d,L=d[d.length-1],P=d[d.length-2]||L,q=s.sc,h=s.hmm;
   const bd=ks.map(k=>`<span class="b ${v[k]===true?'y':v[k]===false?'n':'u'}">${v[k]===true?'✓':v[k]===false?'✗':'—'} ${SH[k]}${cfg[k]==='must'?'*':''}</span>`).join('');
   const ex=[`頻寬 ${q.bw}%`,`離頸線 ${q.dist}%`,q.tb3!=null?`投信3日 ${q.tb3} 張`:'',q.tb1!=null?`今日投本比 ${q.tb1}%`:'',q.yoy&&q.yoy.length?`營收YoY ${q.yoy.join('→')}%`:'',q.grp?`${q.grp.n} ${q.grp.avg>0?'+':''}${q.grp.avg}%`:''].filter(Boolean).join('｜');
-  return `<div class="pn"><div class="hd"><b>${c} ${s.name||''}</b> ${ntag(c)}<span>${L[4]} ${pc((L[4]-P[4])/P[4]*100)}</span></div><small>${s.ind||''}｜命中 ${sc}/${ks.length}｜${h?`HMM ${h.lab[h.now_i]}`:'HMM —'}${s.adj?'':'｜未還原'}</small><div class="bd">${bd}</div><div class="m">${ex}</div><div class="seg"><button onclick="add('${c}')">＋ 監盤清單</button><a href="index.html#${c}">在監盤開啟</a></div></div>`}).join('')||'<div class="pn">沒有符合的股票，請放寬「必要」條件。</div>'}
-let NJ=null;
+  return `<div class="pn"><div class="hd"><b>${c} ${s.name||''}</b> ${ntag(c)}<span>${L[4]} ${pc((L[4]-P[4])/P[4]*100)}</span></div><small>${s.ind||''}｜命中 ${sc}/${ks.length}｜${h?`HMM ${h.lab[h.now_i]}`:'HMM —'}${s.adj?'':'｜未還原'}</small><div class="bd">${bd}</div><div class="m">${ex}</div>${pline(c)}<div class="seg"><button onclick="add('${c}')">＋ 監盤清單</button><a href="index.html#${c}">在監盤開啟</a></div></div>`}).join('')||'<div class="pn">沒有符合的股票，請放寬「必要」條件。</div>'}
+let NJ=null,PL=null;
+function pline(c){const p=PL&&PL.plans?PL.plans[c]:null;if(!p)return'';const f=x=>x==null?'—':Number(x).toLocaleString(undefined,{maximumFractionDigits:2});
+ return `<div class="m">交易規劃：停損 ${f(p.stop)}（${p.stop_pct>0?'+':''}${p.stop_pct}%）｜T1 ${f(p.T1)}｜T2 ${f(p.T2)}｜風報比 ${p.rr1==null?'—':p.rr1}${p.rr_warn?' <span style="color:#f59e0b">⚠️ 低於 '+PL.rr_min+'</span>':''}</div>`}
+fetch('track/plans.json?'+Date.now()).then(r=>r.json()).then(j=>{PL=j;if(D)run()}).catch(()=>{});
 function ntag(c){if(!NJ||!NJ.today||!NJ.today.label)return'';const r=NJ.corr?NJ.corr[c]:null,lv=r==null?'':r>=0.6?'連動高':r>=0.3?'連動中':'連動低，標籤打折看';return `<span class="b u" title="和加權指數近60日的相關係數 ${r==null?'—':r}">${NJ.today.label.split(' ')[0]}${lv?'｜'+lv:''}</span>`}
 function nightCard(){const t=NJ&&NJ.today;if(!t||!t.date){$('#nt').innerHTML='';return}
  const f=(x,n=0)=>x==null?'—':(x>0?'+':'')+Number(x).toFixed(n);

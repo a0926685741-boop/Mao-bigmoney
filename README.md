@@ -35,7 +35,6 @@ https://a0926685741-boop.github.io/Mao-bigmoney/
 | `night` | 05:20、07:30 | `night.py` | `night.json`、`track/night_hist.csv`（夜盤劇本與統計驗證） |
 | `premarket` | 07:50、08:20 | `premarket.py` | `premarket.html`、`premarket.json` |
 | `update-market` | 每 15 分鐘 | `market.py` | `market.json`（指數小欄位） |
-| `probe-night` | 只能手動 | `probe_night.py` | `probe_night.txt`（一次性探測，確認後刪除） |
 
 ## 成效紀錄怎麼算
 
@@ -63,3 +62,4 @@ https://a0926685741-boop.github.io/Mao-bigmoney/
 - **持股紀律**（watch.txt 有寫買進日的）：停損（用買進價算）、二日效率準則（現股第 2 天收盤漲不到 2% 或虧損就提醒賣出；沒波動但 30分 MA45 扣抵在低價區寬限 1 天）、移動停利（從買進後最高收盤回落 5%）。
 - **今日選股前 3 檔**：附交易規劃（停損、T1、風報比，低於 2 標 ⚠️）。交易規劃直接執行 index.html 個股頁的同一套算法，數字跟網頁一致。
 - 門檻都在 `rules.json` 的 `efficiency`、`exit`、`push`。
+

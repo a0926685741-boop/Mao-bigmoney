@@ -115,7 +115,9 @@ def holding_lines(w, s, plan, R):
     last = d[-1][4]; held = len(d) - 1 - idx  # 買進後過了幾個交易日
     gain = (last / entry - 1) * 100
     hh = max(r[4] for r in d[idx:])
-    L = [f"• {w['code']} {s.get('name', '')}｜{w['buy'][5:].replace('-', '/')} 買進 {f2(entry)}｜第 {held} 天｜收盤 {f2(last)}（{pct(gain)}）"]
+    nm = s.get("name", "")
+    nm = "" if nm in ("", w["code"]) else " " + nm  # 不在股票池的持股沒有中文名稱，就只顯示代號
+    L = [f"• {w['code']}{nm}｜{w['buy'][5:].replace('-', '/')} 買進 {f2(entry)}｜第 {held} 天｜收盤 {f2(last)}（{pct(gain)}）"]
     warn = []
     stop = plan.get("stop_entry") if plan else None
     if stop:

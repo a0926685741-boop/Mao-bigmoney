@@ -283,8 +283,8 @@ def market_margin():
 # ---------- 6. 釘選股 ----------
 def read_watch():
     if not os.path.exists("watch.txt"):
-        open("watch.txt", "w", encoding="utf-8").write("# 釘選股：一行一個代號。# 後面是備註。這份清單會被盤前摘要使用。\n2230\n00631L\n")
-    return [l.split("#")[0].strip() for l in open("watch.txt", encoding="utf-8") if l.split("#")[0].strip()]
+        open("watch.txt", "w", encoding="utf-8").write("# 釘選股與持股：一行一檔。持股寫「代號 買進日 進場價」，進場價可省略。# 後面是備註。\n00631L\n")
+    return [l.split("#")[0].split()[0] for l in open("watch.txt", encoding="utf-8") if l.split("#")[0].strip()]  # 只取代號；後面的買進日、進場價給推播用
 
 
 STOCK_NAMES = {}

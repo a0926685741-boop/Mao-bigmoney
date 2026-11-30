@@ -356,7 +356,8 @@ def main():
 
     def res(x):
         x = x.strip()
-        i = x if x.isdigit() else n2i.get(x.lower())
+        xu = x.upper()
+        i = xu if (xu.isdigit() or xu in info or (len(xu) >= 5 and xu[:4].isdigit() and xu.isalnum())) else n2i.get(x.lower())  # 00631L 這種英數代號也接受
         if not i: bad.append(x)
         return i
     pool = []

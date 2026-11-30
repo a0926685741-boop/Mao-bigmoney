@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# 大盤籌碼（全部用官方免費來源，不需要 FinMind）：小台指散戶多空比、大盤融資餘額
+# 大盤籌碼（官方免費來源為主）：小台指散戶多空比、上市大盤融資餘額（金額；證交所抓不到時用 FinMind 備援）
 # 每個交易日盤後由 GitHub Actions 執行，寫入 chip.json（保留近 60 筆歷史）
 import csv, io, json, os, re, time, urllib.request, urllib.parse, datetime as dt
 UA = {"User-Agent": "Mozilla/5.0"}
@@ -138,15 +138,58 @@ def retail_ratio(d0, d1):
     return res
 
 
-def margin_total():
-    """證交所免費開放資料：大盤融資餘額（金額）與融券"""
+def _twse_margin(day=None):
+    """證交所「信用交易統計」：融資金額(仟元)的今日餘額 → 元。day=None 為最新一天"""
+    q = {"selectType": "MS", "response": "json"}
+    if day: q["date"] = day.strftime("%Y%m%d")
     j = json.loads(urllib.request.urlopen(urllib.request.Request(
-        "https://openapi.twse.com.tw/v1/exchangeReport/MI_MARGN", headers=UA), timeout=60).read().decode("utf-8-sig"))
-    tot = {"margin_amt": 0.0, "n": 0}
-    for r in j:
-        for k, v in r.items():
-            if "融資今日餘額" in k and num(v): tot["margin_amt"] += num(v); tot["n"] += 1
-    return tot if tot["n"] else None
+        "https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN?" + urllib.parse.urlencode(q), headers=UA), timeout=60).read().decode("utf-8-sig"))
+    if j.get("stat") not in (None, "OK"):
+        return None, None
+    tabs = j.get("tables") or [{"fields": j.get("creditFields"), "data": j.get("creditList")}]
+    d = j.get("date") or (day.strftime("%Y%m%d") if day else "")
+    for t in tabs:
+        for r in t.get("data") or []:
+            if r and "融資金額" in str(r[0]):
+                v = num(r[-1])  # 最後一欄＝今日餘額（仟元）
+                if v:
+                    return (f"{d[:4]}-{d[4:6]}-{d[6:8]}" if len(d) == 8 else None), v * 1000
+    return None, None
+
+
+def _finmind_margin(d0):
+    """備援：FinMind 整體市場融資金額（元）"""
+    q = {"dataset": "TaiwanStockTotalMarginPurchaseShortSale", "start_date": d0.isoformat()}
+    tk = os.environ.get("FINMIND_TOKEN", "").strip()
+    if tk: q["token"] = tk
+    j = json.loads(urllib.request.urlopen(urllib.request.Request(
+        "https://api.finmindtrade.com/api/v4/data?" + urllib.parse.urlencode(q), headers=UA), timeout=60).read())
+    return {r["date"]: float(r["TodayBalance"]) for r in j.get("data", []) if r.get("name") == "MarginPurchaseMoney" and r.get("TodayBalance")}
+
+
+def margin_total(need_days=0):
+    """上市大盤融資餘額（金額，元）。回傳 {日期: 金額}；need_days>0 時往回補幾天歷史。
+    舊版把各股「融資張數」加總當成金額，單位錯了，所以網頁顯示「0 億」。"""
+    out = {}
+    try:
+        d, v = _twse_margin()
+        if d and v: out[d] = v
+        day = dt.date.today()
+        tries = 0
+        while len(out) < need_days and tries < need_days * 2 + 6:
+            day -= dt.timedelta(days=1); tries += 1
+            if day.weekday() >= 5: continue
+            d, v = _twse_margin(day)
+            if d and v: out[d] = v
+            time.sleep(1)
+    except Exception as e:
+        ERR["margin_twse"] = str(e)
+    if not out:
+        try:
+            out = _finmind_margin(dt.date.today() - dt.timedelta(days=max(10, need_days * 2)))
+        except Exception as e:
+            ERR["margin_finmind"] = str(e)
+    return out
 
 
 def main():
@@ -162,11 +205,9 @@ def main():
         ERR["retail"] = str(e); new = []
     hist = {x[0]: x for x in old.get("retail", [])}
     for x in new: hist[x[0]] = x
-    mg = None
-    try: mg = margin_total()
-    except Exception as e: ERR["margin"] = str(e)
-    mh = {x[0]: x for x in old.get("margin", [])}
-    if mg: mh[today.isoformat()] = [today.isoformat(), round(mg["margin_amt"])]
+    mh = {x[0]: x for x in old.get("margin", []) if x[1] and x[1] > 1e10}  # 只留「金額」資料（舊版的張數會小於 1e10，丟掉）
+    mg = margin_total(need_days=0 if len(mh) >= 5 else 8)
+    for d, v in mg.items(): mh[d] = [d, round(v)]
     out = {"updated": dt.datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC"),
            "retail": [hist[k] for k in sorted(hist)][-60:], "margin": [mh[k] for k in sorted(mh)][-60:],
            "tw_dash": "https://www.twse.com.tw/", "errors": ERR}

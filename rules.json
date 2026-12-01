@@ -58,9 +58,17 @@
     "_warn說明": "快交叉預警：現價離交叉價 ≤ warn_gap_pct %，且兩條均線差距連續 warn_shrink_bars 根縮小",
     "vol_mult": 1.5,
     "_vol_mult說明": "量能濾網：交叉那根量 ≥ 前 20 根均量 × vol_mult（目前只用在回測比較，不擋訊號）",
-    "filter_slope": false,
+    "filter_market": true,
+    "filter_daily": true,
+    "day_ma": 20,
+    "_大盤日K說明": "大盤（加權指數）與個股日K：收盤 > 20日線且 20日線上揚＝多，相反＝空。開啟後方向不一致就不發訊號（2 年回測唯一明顯有效的濾網）",
+    "filter_slope_call": false,
+    "filter_slope_put": true,
+    "_slope說明": "交叉時 45MA 方向要順。回測：認售有效（勝率約 68%→74%），認購沒差所以關",
     "filter_vol": false,
-    "_filter說明": "true＝開啟濾網（45MA 方向要順、量要夠才發訊號）。先看回測數字再決定要不要開"
+    "hold_days_call": 5,
+    "hold_days_put": 3,
+    "_出場說明": "建議持有天數（認購 3～5 天、認售約 3 天），不設 3% 停損（回測會被洗掉），二日效率準則照用"
   },
 
   "push": {

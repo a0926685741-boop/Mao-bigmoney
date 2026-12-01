@@ -145,9 +145,20 @@ def scan(bars, daily, wk, mkt_ctx, C, side_want):
         if jj is None or any(jj - 1 <= k <= jj + 21 for k in bad):
             continue
         nxt = crosses[n + 1][0] if n + 1 < len(crosses) else None
-        r = simulate(bars, i, sd, dates, dclose, didx, nxt)
-        if not r:
-            continue
+        # 進場方式：交叉當根 / 3 天內拉回碰 12MA 或 45MA（±0.5%）且收盤守住
+        entries = {"交叉當根": i}
+        last_day = dates[jj + 3] if jj + 3 < len(dates) else dates[-1]
+        for nm, ma in (("回測12MA", f), ("回測45MA", s)):
+            for k in range(i + 1, len(bars)):
+                if day(bars[k][0]) > last_day or (nxt is not None and k >= nxt):
+                    break
+                o_, h_, l_, c_ = bars[k][1:5]
+                if sd == 1 and l_ <= ma[k] * 1.005 and c_ > ma[k]:
+                    entries[nm] = k
+                    break
+                if sd == -1 and h_ >= ma[k] * 0.995 and c_ < ma[k]:
+                    entries[nm] = k
+                    break
         mk = mkt_ctx.get(d, (0, None))
         st = sctx.get(d, (0, None))
         va = sum(v[max(0, i - 20):i]) / max(1, min(20, i))
@@ -162,7 +173,10 @@ def scan(bars, daily, wk, mkt_ctx, C, side_want):
             "強於大盤": st[1] is not None and mk[1] is not None and ((st[1] - mk[1]) * sd > 0),
             "非開盤第一根": not first,
         }
-        trades.append({"d": d.isoformat(), "cond": cond, "r": r})
+        for nm, k in entries.items():
+            r = simulate(bars, k, sd, dates, dclose, didx, nxt)
+            if r:
+                trades.append({"d": d.isoformat(), "cond": cond, "r": r, "entry": nm})
     return trades
 
 
@@ -182,11 +196,15 @@ def stats(xs):
             "pf": round(sum(w) / abs(sum(l)), 2) if l and sum(l) != 0 else None}
 
 
-def table(trades, title, lines):
+ENTRIES = ["交叉當根", "回測12MA", "回測45MA"]
+SHOW = ["基本（週K）", "+大盤+日K", "+大盤+日K+45MA方向", "+大盤+日K+強於大盤"]
+
+
+def table(trades, title, lines, filters=None):
     res = {}
     lines.append(f"\n===== {title}（交易數 {len(trades)}）=====")
     lines.append("濾網 \\ 出場：每格＝勝率% / 平均% / 獲利因子（>1 才賺）")
-    for fn in FILTERS:
+    for fn in (filters or FILTERS):
         sub = [t for t in trades if passes(t, fn)]
         row = {}
         cells = []
@@ -233,14 +251,16 @@ def main():
             log("進度", n, round(time.time() - t0), "秒")
 
     lines, res = [], {}
+    cut = (dt.date.today() - dt.timedelta(days=365)).isoformat()
     for tf in out:
         for sd, nm in ((1, "金叉→認購"), (-1, "死叉→認售")):
-            tr = out[tf][sd]
-            res[f"{tf} {nm}"] = table(tr, f"{tf} {nm}", lines)
-            if tf.startswith("60"):
-                cut = (dt.date.today() - dt.timedelta(days=365)).isoformat()
-                res[f"{tf} {nm} 前一年"] = table([t for t in tr if t["d"] < cut], f"{tf} {nm}：前一年", lines)
-                res[f"{tf} {nm} 近一年"] = table([t for t in tr if t["d"] >= cut], f"{tf} {nm}：近一年", lines)
+            for en in ENTRIES:
+                tr = [t for t in out[tf][sd] if t["entry"] == en]
+                fl = None if en == "交叉當根" else SHOW
+                res[f"{tf} {nm} {en}"] = table(tr, f"{tf} {nm}［{en}］", lines, fl)
+                if tf.startswith("60"):
+                    res[f"{tf} {nm} {en} 前一年"] = table([t for t in tr if t["d"] < cut], f"{tf} {nm}［{en}］前一年", lines, SHOW)
+                    res[f"{tf} {nm} {en} 近一年"] = table([t for t in tr if t["d"] >= cut], f"{tf} {nm}［{en}］近一年", lines, SHOW)
     now = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime("%Y-%m-%d %H:%M")
     json.dump({"updated": now, "results": res}, open("track/cross_lab.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     open("cross_lab.txt", "w", encoding="utf-8").write(f"更新 {now}\n" + "\n".join(lines))

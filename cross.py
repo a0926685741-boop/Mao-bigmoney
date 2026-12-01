@@ -22,8 +22,40 @@ DEFAULT = {
     "horizons": [2, 5, 20], "eff_days": 2, "eff_min_pct": 2.0,
     "warn_hit_bars": 3,
     "sleep": 0.4,
-    "filter_slope": False, "filter_vol": False,
+    "filter_market": True, "filter_daily": True, "day_ma": 20,
+    "filter_slope_call": False, "filter_slope_put": True, "filter_vol": False,
 }
+
+
+def daily_trend(daily, n=20):
+    """日K 趨勢：收盤 > MA(n) 且 MA 上揚＝1，相反＝-1，其他 0。
+    回傳 (每個日期 → 前一交易日的趨勢（回測用，避免偷看）, 最新一根的趨勢（即時用）)"""
+    c = [x[4] for x in daily]
+    m = sma(c, n)
+    tr = []
+    for i in range(len(c)):
+        t = 0
+        if i >= 1 and m[i] is not None and m[i - 1] is not None:
+            if c[i] > m[i] and m[i] > m[i - 1]:
+                t = 1
+            elif c[i] < m[i] and m[i] < m[i - 1]:
+                t = -1
+        tr.append(t)
+    prev = {day(daily[i][0]): tr[i - 1] for i in range(1, len(daily))}
+    return prev, (tr[-1] if tr else 0)
+
+
+def side_ok(side, wk, mkt, dly, slope_ok, C, need_slope=True):
+    """多空方向是否所有濾網都同意"""
+    if wk != side:
+        return False
+    if C.get("filter_market") and mkt != side:
+        return False
+    if C.get("filter_daily") and dly != side:
+        return False
+    if need_slope and C.get("filter_slope_call" if side == 1 else "filter_slope_put") and not slope_ok:
+        return False
+    return True
 
 
 def log(*a):
@@ -162,7 +194,7 @@ def events(bars, C):
     return ev, warns, f, s
 
 
-def state_now(bars, wk, C):
+def state_now(bars, wk, C, mkt=0, dly=0):
     c = [b[4] for b in bars]
     ev, warns, f, s = events(bars, C)
     i = len(bars) - 1
@@ -173,24 +205,33 @@ def state_now(bars, wk, C):
     st = {"last": round(c[i], 2), "asof": stamp(bars[i][0]), "m12": round(f[i], 2), "m45": round(s[i], 2),
           "above": f[i] > s[i], "m45_up": s[i] > s[i - 1], "cross_px": round(p, 2) if p else None,
           "gap_pct": round((p / c[i] - 1) * 100, 2) if p else None, "wk": tr,
-          "ded": round(c[-C["slow"]], 2), "signal": None}
+          "ded": round(c[-C["slow"]], 2), "mkt": mkt, "day": dly, "signal": None, "aligned": False}
     if ev and ev[-1]["i"] == i:
         e = ev[-1]
-        blocked = (C.get("filter_slope") and not e["slope_ok"]) or (C.get("filter_vol") and not e["vol_ok"])
-        if not blocked:
-            st["signal"] = "金叉" if e["side"] == 1 else "死叉"
+        st["signal"] = "金叉" if e["side"] == 1 else "死叉"
+        st["aligned"] = side_ok(e["side"], tr, mkt, dly, e["slope_ok"], C) and not (C.get("filter_vol") and not e["vol_ok"])
     elif warns and warns[-1]["i"] == i:
-        st["signal"] = "快金叉" if warns[-1]["side"] == 1 else "快死叉"
-    st["aligned"] = bool(st["signal"]) and ((tr == 1 and "金" in st["signal"]) or (tr == -1 and "死" in st["signal"]))
+        sd = warns[-1]["side"]
+        st["signal"] = "快金叉" if sd == 1 else "快死叉"
+        st["aligned"] = side_ok(sd, tr, mkt, dly, True, C, need_slope=False)
     return st
 
 
 # ---------- 回測 ----------
-def backtest_one(bars, daily, wk, C):
+def backtest_one(bars, daily, wk, C, mprev=None):
     """回傳每個交叉事件的結果"""
     ev, warns, f, s = events(bars, C)
-    dclose = [(day(t), c) for t, o, h, l, c, v in daily]
+    sprev, _ = daily_trend(daily, C["day_ma"])
+    mprev = mprev or {}
+    dclose = []
+    for b in bars:  # 出場價用同一份分K 的每日最後一根（日K 有還原、分K 沒有，不能混用）
+        d = day(b[0])
+        if dclose and dclose[-1][0] == d:
+            dclose[-1] = (d, b[4])
+        else:
+            dclose.append((d, b[4]))
     dates = [d for d, _ in dclose]
+    bad = [k for k in range(1, len(dclose)) if abs(dclose[k][1] / dclose[k - 1][1] - 1) > 0.105]
     rows = []
     for k, e in enumerate(ev):
         t = bars[e["i"]][0]
@@ -198,7 +239,10 @@ def backtest_one(bars, daily, wk, C):
         if d not in dates:
             continue
         j = dates.index(d)
-        r = {"side": e["side"], "wk": trend_before(wk, d), "slope_ok": e["slope_ok"], "vol_ok": e["vol_ok"], "date": d.isoformat()}
+        if any(j - 1 <= k <= j + 21 for k in bad):
+            continue
+        r = {"side": e["side"], "wk": trend_before(wk, d), "slope_ok": e["slope_ok"], "vol_ok": e["vol_ok"], "date": d.isoformat(),
+             "mkt": mprev.get(d, 0), "day": sprev.get(d, 0)}
         for h in C["horizons"]:
             if j + h < len(dclose):
                 r[f"r{h}"] = round((dclose[j + h][1] / e["px"] - 1) * 100 * e["side"], 2)
@@ -244,6 +288,8 @@ def summarize(rows, C):
             "配合週K＋45MA方向": stat([r for r in al if r["slope_ok"]]),
             "配合週K＋量≥1.5倍": stat([r for r in al if r["vol_ok"]]),
             "配合週K＋45MA方向＋量": stat([r for r in al if r["slope_ok"] and r["vol_ok"]]),
+            "配合週K＋大盤＋日K": stat([r for r in al if r["mkt"] == side and r["day"] == side]),
+            "配合週K＋大盤＋日K＋45MA方向": stat([r for r in al if r["mkt"] == side and r["day"] == side and r["slope_ok"]]),
             "逆週K（對照）": stat([r for r in base if r["wk"] == -side]),
         }
     return groups
@@ -268,6 +314,9 @@ def main():
         sym_cache = json.load(open("cross.json", encoding="utf-8")).get("sym", {})
     except Exception:
         pass
+    mdaily = yahoo("%5ETWII", "1d", "1y")
+    mprev, mnow = daily_trend(mdaily, C["day_ma"])
+    log("大盤趨勢", {1: "多", -1: "空", 0: "盤整"}[mnow])
     pool, out_stocks, all_rows = [], {}, []
     warn_n = warn_hit = 0
     need = C["min_avg_vol"] * 1000
@@ -292,10 +341,11 @@ def main():
         if len(bars) < C["slow"] + 10:
             continue
         wk = weekly(daily, C["week_ma"])
-        st = state_now(bars, wk, C)
+        _, dnow = daily_trend(daily, C["day_ma"])
+        st = state_now(bars, wk, C, mnow, dnow)
         st.update({"name": info[0], "avg_vol": round(av / 1000), "calls": info[4], "puts": info[5]})
         out_stocks[sid] = st
-        rows, wn, wh = backtest_one(bars, daily, wk, C)
+        rows, wn, wh = backtest_one(bars, daily, wk, C, mprev)
         for r in rows:
             r["sid"] = sid
         all_rows += rows
@@ -307,6 +357,7 @@ def main():
     now = dt.datetime.now(TZ).strftime("%Y-%m-%d %H:%M")
     trc = {1: "多", -1: "空", 0: "盤整"}
     summary = {
+        "大盤": trc[mnow],
         "多頭週K": sum(1 for s in out_stocks.values() if s["wk"] == 1),
         "空頭週K": sum(1 for s in out_stocks.values() if s["wk"] == -1),
         "盤整週K": sum(1 for s in out_stocks.values() if s["wk"] == 0),
@@ -314,10 +365,10 @@ def main():
     # 最接近交叉、且方向符合週K的清單（盤前看這個）
     near = []
     for sid, s in out_stocks.items():
-        if s["gap_pct"] is None or s["wk"] == 0:
+        if s["gap_pct"] is None:
             continue
-        want_gold = s["wk"] == 1 and not s["above"]
-        want_dead = s["wk"] == -1 and s["above"]
+        want_gold = not s["above"] and side_ok(1, s["wk"], mnow, s["day"], True, C, need_slope=False)
+        want_dead = s["above"] and side_ok(-1, s["wk"], mnow, s["day"], True, C, need_slope=False)
         if want_gold or want_dead:
             near.append([sid, s["name"], "金叉" if want_gold else "死叉", s["last"], s["cross_px"], s["gap_pct"]])
     near.sort(key=lambda x: abs(x[5]))

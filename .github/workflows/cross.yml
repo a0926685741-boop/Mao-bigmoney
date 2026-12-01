@@ -1,0 +1,29 @@
+name: cross
+# 30分K 12/45 金叉死叉：掃描有權證、均量>3000張的股票，產生 cross.json（交叉價、預警）與回測 track/cross_bt.json
+# 不需要任何金鑰
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '47 22 * * 0-4'   # 台灣時間週一～五 06:47，趕在盤前簡報之前
+concurrency:
+  group: repo-write
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  x:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python3 cross.py
+      - run: |
+          git config user.name "bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add cross.json track/cross_bt.json cross_log.txt
+          git diff --cached --quiet && exit 0
+          git commit -m "cross"
+          for i in 1 2 3 4 5; do git pull --rebase origin main && git push && break; sleep $((RANDOM % 10 + 5)); done

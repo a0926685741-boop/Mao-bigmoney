@@ -46,6 +46,23 @@
     "foreign_net_min": 1000
   },
 
+  "cross": {
+    "_說明": "30分K 均線金叉死叉（cross.py）。金叉買認購、死叉買認售，必須配合週K方向。標的池＝有發行權證且 20 日均量 > min_avg_vol 張。",
+    "fast": 12,
+    "slow": 45,
+    "min_avg_vol": 3000,
+    "week_ma": 20,
+    "_week_ma說明": "週K 趨勢：週收盤 > 週MA 且週MA 上揚＝多（只做金叉）；相反＝空（只做死叉）；其他＝盤整不做",
+    "warn_gap_pct": 1.0,
+    "warn_shrink_bars": 3,
+    "_warn說明": "快交叉預警：現價離交叉價 ≤ warn_gap_pct %，且兩條均線差距連續 warn_shrink_bars 根縮小",
+    "vol_mult": 1.5,
+    "_vol_mult說明": "量能濾網：交叉那根量 ≥ 前 20 根均量 × vol_mult（目前只用在回測比較，不擋訊號）",
+    "filter_slope": false,
+    "filter_vol": false,
+    "_filter說明": "true＝開啟濾網（45MA 方向要順、量要夠才發訊號）。先看回測數字再決定要不要開"
+  },
+
   "push": {
     "_說明": "Telegram 推播（之後才啟用）。bot token 與 chat id 放 GitHub Secrets，不放這裡。",
     "top_n": 3

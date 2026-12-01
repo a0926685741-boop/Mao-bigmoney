@@ -113,8 +113,19 @@ def scan(bars, daily, wk, mkt_ctx, C, side_want):
     v = [b[5] for b in bars]
     f, s = sma(c, C["fast"]), sma(c, C["slow"])
     K, D = kd(bars)
-    dates, dclose, sctx = daily_ctx(daily)
+    _, _, sctx = daily_ctx(daily)
+    # 出場價一律用同一份 K 棒的每日最後一根收盤（日K 有還原、分K 沒有，混用會出現假報酬）
+    dates, dclose = [], []
+    for b in bars:
+        d = day(b[0])
+        if dates and dates[-1] == d:
+            dclose[-1] = b[4]
+        else:
+            dates.append(d)
+            dclose.append(b[4])
     didx = {d: k for k, d in enumerate(dates)}
+    # 單日漲跌 > 10.5%（超過漲跌停）＝除權、減資或資料錯誤，這段期間的訊號不採用
+    bad = [k for k in range(1, len(dclose)) if abs(dclose[k] / dclose[k - 1] - 1) > 0.105]
     crosses = []
     for i in range(1, len(bars)):
         if s[i] is None or s[i - 1] is None or f[i - 1] is None:
@@ -129,6 +140,9 @@ def scan(bars, daily, wk, mkt_ctx, C, side_want):
             continue
         d = day(bars[i][0])
         if trend_before(wk, d) != sd:
+            continue
+        jj = didx.get(d)
+        if jj is None or any(jj - 1 <= k <= jj + 21 for k in bad):
             continue
         nxt = crosses[n + 1][0] if n + 1 < len(crosses) else None
         r = simulate(bars, i, sd, dates, dclose, didx, nxt)
@@ -164,6 +178,7 @@ def stats(xs):
     w = [x for x in xs if x > 0]
     l = [x for x in xs if x <= 0]
     return {"n": len(xs), "win": round(len(w) / len(xs) * 100, 1), "avg": round(sum(xs) / len(xs), 2),
+            "med": round(sorted(xs)[len(xs) // 2], 2),
             "pf": round(sum(w) / abs(sum(l)), 2) if l and sum(l) != 0 else None}
 
 

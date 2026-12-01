@@ -22,7 +22,8 @@ DEFAULT = {
     "horizons": [2, 5, 20], "eff_days": 2, "eff_min_pct": 2.0,
     "warn_hit_bars": 3,
     "sleep": 0.4,
-    "filter_market": True, "filter_daily": True, "day_ma": 20,
+    "filter_market": True, "filter_daily": True, "day_ma": 20, "hold_days_call": 5, "hold_days_put": 3,
+    "warrant": {"min_days": 90, "mny_min": -15, "mny_max": 0, "top_n": 3},
     "filter_slope_call": False, "filter_slope_put": True, "filter_vol": False,
 }
 
@@ -295,6 +296,95 @@ def summarize(rows, C):
     return groups
 
 
+def wrank():
+    """收盤後認購／認售成交金額排行（參考欄位，尚未當條件）：最新一天的名次與「比前 5 日平均放大幾倍」"""
+    try:
+        h = json.load(open("warrant_hist.json", encoding="utf-8"))
+    except Exception:
+        return {}, None
+    days = {}
+    for k in ("tw", "ot"):
+        for d, v in h.get(k, {}).items():
+            for sid, a in v.items():
+                x = days.setdefault(d, {}).setdefault(sid, [0, 0])
+                x[0] += a[1]
+                x[1] += a[3]
+    ds = sorted(days)
+    if not ds:
+        return {}, None
+    last, prev = ds[-1], ds[-6:-1]
+    out = {}
+    for side, idx in (("c", 0), ("p", 1)):
+        order = sorted(days[last].items(), key=lambda kv: -kv[1][idx])
+        for rk, (sid, a) in enumerate(order, 1):
+            if a[idx] <= 0:
+                continue
+            avg = sum(days[d].get(sid, [0, 0])[idx] for d in prev) / max(1, len(prev))
+            out.setdefault(sid, {})[side] = [rk, round(a[idx] / 1e6, 1), round(a[idx] / avg, 1) if avg > 0 else None]
+    return out, last
+
+
+def warrant_picks(rows, sid, kind, C):
+    """依 rules.json 的權證條件挑前 3 檔：剩餘天數、價外範圍、有報價，依差槓比（低）→槓桿（高）排序"""
+    W = C.get("warrant", {})
+    dmin, mlo, mhi = W.get("min_days", 90), W.get("mny_min", -15), W.get("mny_max", 0)
+    c = [w for w in rows if w[5] == sid and w[3] == kind and w[9] >= dmin and w[21] is not None and mlo <= w[21] <= mhi
+         and w[11] and w[12] and w[11] > 0]
+    c.sort(key=lambda w: (w[22] if w[22] is not None else 9, -w[19]))
+    return [[w[0], w[1], w[9], w[21], w[19], w[17], w[20]] for w in c[:W.get("top_n", 3)]]
+
+
+def notify_section(cj, C):
+    """寫給盤後通知的一段文字（隔天的盤前清單）"""
+    trc = {1: "多", -1: "空", 0: "盤整"}
+    sm = cj["summary"]
+    L = [f"【30分K 交叉】大盤{sm['大盤']}｜週K 多 {sm['多頭週K']}／空 {sm['空頭週K']}／盤整 {sm['盤整週K']} 檔"]
+    if C.get("filter_market") and sm["大盤"] == "盤整":
+        L.append("大盤盤整（收盤與 20 日線方向不一致）：照規則多空都不做，只列接近交叉的股票給你參考。")
+    sig = [(k, v) for k, v in cj["stocks"].items() if v.get("signal") in ("金叉", "死叉") and v.get("aligned")]
+    for k, v in sig[:6]:
+        ws = v.get("wc" if v["signal"] == "金叉" else "wp") or []
+        L.append(f"• 今天{v['signal']} {k} {v['name']} 收 {v['last']}" + (f"｜權證 {ws[0][0]} {ws[0][1]}（{ws[0][2]}天、槓桿{ws[0][4]}）" if ws else ""))
+    if cj["near"]:
+        L.append("明天注意（方向都一致，30分K 收在交叉價以上／以下就交叉）：")
+        for sid, nm, kind, last, px, gap in cj["near"][:8]:
+            r = (cj["stocks"].get(sid, {}).get("rank") or {}).get("c" if kind == "金叉" else "p")
+            rk = f"｜{'認購' if kind == '金叉' else '認售'}成交第{r[0]}名{'（' + str(r[2]) + '倍）' if r[2] else ''}" if r else ""
+            L.append(f"• {sid} {nm} 快{kind}：收 {last} → 交叉價 {px}（{gap:+.1f}%）{rk}")
+    elif not sig:
+        L.append("目前沒有方向一致、接近交叉的股票。")
+    L.append(f"建議：認購抱 {C['hold_days_call']} 天、認售抱 {C['hold_days_put']} 天左右，不設 3% 停損，二日效率準則照用。")
+    return L
+
+
+def write_notify(cj, C):
+    p = os.path.join("track", "notify.txt")
+    if not os.path.exists(p):
+        log("沒有 track/notify.txt，略過")
+        return
+    lines = open(p, encoding="utf-8").read().rstrip("\n").split("\n")
+    today = dt.datetime.now(TZ).strftime("%Y-%m-%d")
+    if not lines or lines[0].replace("資料日期", "").strip() != today:
+        log("notify.txt 不是今天的，略過")
+        return
+    # 移除舊的交叉段落（從標題到下一個空行）
+    out, skip = [], False
+    for l in lines:
+        if l.startswith("【30分K 交叉】"):
+            skip = True
+            continue
+        if skip:
+            if l.strip() == "":
+                skip = False
+            continue
+        out.append(l)
+    foot = next((i for i in range(len(out) - 1, -1, -1) if out[i].startswith("參考數字")), len(out))
+    sec = notify_section(cj, C) + [""]
+    out = out[:foot] + sec + out[foot:]
+    open(p, "w", encoding="utf-8").write("\n".join(out) + "\n")
+    log("已寫入盤後通知", len(sec), "行")
+
+
 def sym_of(sid):
     for suf in (".TW", ".TWO"):
         d = yahoo(sid + suf, "1d", "1y")
@@ -314,6 +404,8 @@ def main():
         sym_cache = json.load(open("cross.json", encoding="utf-8")).get("sym", {})
     except Exception:
         pass
+    ranks, rank_day = wrank()
+    wrows = w.get("w", [])
     mdaily = yahoo("%5ETWII", "1d", "1y")
     mprev, mnow = daily_trend(mdaily, C["day_ma"])
     log("大盤趨勢", {1: "多", -1: "空", 0: "盤整"}[mnow])
@@ -343,7 +435,10 @@ def main():
         wk = weekly(daily, C["week_ma"])
         _, dnow = daily_trend(daily, C["day_ma"])
         st = state_now(bars, wk, C, mnow, dnow)
-        st.update({"name": info[0], "avg_vol": round(av / 1000), "calls": info[4], "puts": info[5]})
+        st.update({"name": info[0], "avg_vol": round(av / 1000), "calls": info[4], "puts": info[5],
+                   "sym": sym, "rank": ranks.get(sid), "closes": [round(b[4], 2) for b in bars[-60:]],
+                   "bar_day": day(bars[-1][0]).isoformat(),
+                   "wc": warrant_picks(wrows, sid, "C", C), "wp": warrant_picks(wrows, sid, "P", C)})
         out_stocks[sid] = st
         rows, wn, wh = backtest_one(bars, daily, wk, C, mprev)
         for r in rows:
@@ -371,11 +466,17 @@ def main():
         want_dead = s["above"] and side_ok(-1, s["wk"], mnow, s["day"], True, C, need_slope=False)
         if want_gold or want_dead:
             near.append([sid, s["name"], "金叉" if want_gold else "死叉", s["last"], s["cross_px"], s["gap_pct"]])
+    near = [x for x in near if abs(x[5]) <= C.get("near_pct", 3.0)]
     near.sort(key=lambda x: abs(x[5]))
-    json.dump({"updated": now, "cfg": {k: C[k] for k in ("fast", "slow", "min_avg_vol", "week_ma", "warn_gap_pct")},
-               "summary": summary, "near": near[:30], "stocks": out_stocks, "sym": sym_cache,
-               "trend_label": trc},
-              open("cross.json", "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+    cj = {"updated": now, "mkt": mnow, "rank_day": rank_day,
+          "cfg": {k: C[k] for k in ("fast", "slow", "min_avg_vol", "week_ma", "warn_gap_pct", "filter_market", "filter_daily",
+                                    "filter_slope_call", "filter_slope_put", "hold_days_call", "hold_days_put")},
+          "summary": summary, "near": near[:30], "stocks": out_stocks, "sym": sym_cache, "trend_label": trc}
+    json.dump(cj, open("cross.json", "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+    try:
+        write_notify(cj, C)
+    except Exception as e:
+        log("寫入盤後通知失敗", e)
 
     os.makedirs("track", exist_ok=True)
     bt = {"updated": now, "pool": len(pool), "events": len(all_rows),

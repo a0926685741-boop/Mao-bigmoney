@@ -21,7 +21,7 @@ jobs:
         run: |
           git config user.name "bot"
           git config user.email "bot@users.noreply.github.com"
-          git add warrants.json warrant_hist.json warrant_log.txt
+          git add warrants.json warrant_hist.json warrant_log.txt track/wrank
           git diff --cached --quiet && exit 0
           git commit -m "update warrants"
           for i in 1 2 3 4 5; do git pull --rebase origin main && git push && break; sleep 5; done

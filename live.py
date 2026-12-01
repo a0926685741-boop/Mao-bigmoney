@@ -1,0 +1,266 @@
+# -*- coding: utf-8 -*-
+"""Mao 盤中監控（在自己的 Windows 電腦上跑）：30分K 12MA／45MA 金叉死叉，推播到手機 ntfy App。
+只用 Python 標準函式庫，不需要安裝任何套件。不需要券商帳號密碼。
+
+用法：
+  python live.py          開盤時段監控（08:55～13:36），收盤自動結束
+  python live.py test     送一則測試推播到手機
+推播主題（等於推播密碼）放在環境變數 NTFY_TOPIC，不要寫在這個檔案裡，也不要 commit 進 repo（repo 是公開的）。
+
+資料：
+  盤前清單 cross.json（GitHub 公開 repo，每天盤後由雲端產生：均線、交叉價、週K/大盤/日K 方向、推薦權證、權證成交排行）
+  即時價：證交所基本市況報導網站 MIS（約 5 秒更新，屬非官方介面，可能延遲或暫時無法連線）
+推播：
+  ‼ 確認（30分K 收盤真的交叉）＝最高優先；⚠ 預警（盤中價已逼近／越過交叉價）＝高優先；系統訊息＝低優先
+  手機 ntfy App 可以對不同優先等級設定不同鈴聲。"""
+import os, sys, json, time, datetime as dt, urllib.request, urllib.parse, http.cookiejar
+
+RAW = "https://raw.githubusercontent.com/a0926685741-boop/Mao-bigmoney/main/"
+NTFY = os.environ.get("NTFY_SERVER", "https://ntfy.sh").rstrip("/")
+TOPIC = os.environ.get("NTFY_TOPIC", "").strip()
+POLL = int(os.environ.get("MAO_POLL_SEC", "20"))       # 幾秒抓一次即時價
+TZ = dt.timezone(dt.timedelta(hours=8))
+BOUNDS = [(9, 30), (10, 0), (10, 30), (11, 0), (11, 30), (12, 0), (12, 30), (13, 0), (13, 30)]
+UA = {"User-Agent": "Mozilla/5.0"}
+LOGF = None
+
+
+def now():
+    return dt.datetime.now(TZ)
+
+
+def log(*a):
+    s = now().strftime("%H:%M:%S ") + " ".join(str(x) for x in a)
+    print(s, flush=True)
+    if LOGF:
+        LOGF.write(s + "\n")
+        LOGF.flush()
+
+
+# ---------- 推播 ----------
+def push(title, msg, prio=3, tags=None):
+    if not TOPIC:
+        log("（沒有設定 NTFY_TOPIC，只顯示在畫面）", title, msg)
+        return
+    body = json.dumps({"topic": TOPIC, "title": title, "message": msg, "priority": prio, "tags": tags or []}).encode()
+    for k in range(3):
+        try:
+            urllib.request.urlopen(urllib.request.Request(NTFY, data=body, headers={"Content-Type": "application/json"}), timeout=15).read()
+            log("推播", title)
+            return
+        except Exception as e:
+            log("推播失敗，重試", e)
+            time.sleep(3)
+
+
+# ---------- 均線 ----------
+def ma(c, n, back=0):
+    if len(c) < n + back:
+        return None
+    seg = c[len(c) - n - back:len(c) - back]
+    return sum(seg) / n
+
+
+def cross_price(c, f=12, s=45):
+    if len(c) < s - 1:
+        return None
+    p = (f * sum(c[-(s - 1):]) - s * sum(c[-(f - 1):])) / (s - f)
+    return p if p > 0 else None
+
+
+# ---------- 即時價（MIS） ----------
+class MIS:
+    def __init__(self):
+        self.op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        self.op.addheaders = list(UA.items())
+        try:
+            self.op.open("https://mis.twse.com.tw/stock/index.jsp", timeout=15).read()
+        except Exception as e:
+            log("MIS 首頁連線失敗（之後再試）", e)
+
+    def quotes(self, keys):
+        """keys: ['tse_2330.tw', 'otc_6510.tw']；回傳 {代號: (價格, 時間字串)}"""
+        out = {}
+        for i in range(0, len(keys), 40):
+            q = "|".join(keys[i:i + 40])
+            url = ("https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch=" + urllib.parse.quote(q, safe="_.|")
+                   + "&json=1&delay=0&_=" + str(int(time.time() * 1000)))
+            try:
+                j = json.loads(self.op.open(url, timeout=15).read().decode("utf-8"))
+            except Exception as e:
+                log("MIS 讀取失敗", e)
+                continue
+            for r in j.get("msgArray", []):
+                p = None
+                for key in ("z", "pz"):
+                    try:
+                        v = float(r.get(key, "-"))
+                        if v > 0:
+                            p = v
+                            break
+                    except ValueError:
+                        pass
+                if p is None:  # 還沒成交：用最佳買賣價中間
+                    try:
+                        b = float(r.get("b", "").split("_")[0]); a = float(r.get("a", "").split("_")[0])
+                        if b > 0 and a > 0:
+                            p = (a + b) / 2
+                    except ValueError:
+                        pass
+                if p:
+                    out[r.get("c")] = (p, r.get("t", ""))
+            time.sleep(1.5)
+        return out
+
+
+# ---------- 主程式 ----------
+def load_plan():
+    for k in range(3):
+        try:
+            return json.loads(urllib.request.urlopen(urllib.request.Request(RAW + "cross.json?t=" + str(int(time.time())), headers=UA), timeout=30).read())
+        except Exception as e:
+            log("下載 cross.json 失敗，重試", e)
+            time.sleep(5)
+    raise SystemExit("無法下載 cross.json")
+
+
+def side_ok(side, st, cfg, mkt, need_slope_ok=None):
+    if st.get("wk") != side:
+        return False
+    if cfg.get("filter_market", True) and mkt != side:
+        return False
+    if cfg.get("filter_daily", True) and st.get("day") != side:
+        return False
+    if need_slope_ok is not None and cfg.get("filter_slope_call" if side == 1 else "filter_slope_put") and not need_slope_ok:
+        return False
+    return True
+
+
+def wtext(st, side):
+    ws = st.get("wc" if side == 1 else "wp") or []
+    if not ws:
+        return "（沒有符合條件的權證，請自行挑選）"
+    return "\n".join(f"{w[0]} {w[1]}｜{w[2]}天 價外{abs(w[3]):.0f}% 槓桿{w[4]} IV{w[5]}" for w in ws[:2])
+
+
+def rtext(st, side):
+    r = (st.get("rank") or {}).get("c" if side == 1 else "p")
+    return f"\n昨日{'認購' if side == 1 else '認售'}成交第{r[0]}名（{r[1]}百萬" + (f"、{r[2]}倍" if r[2] else "") + "）" if r else ""
+
+
+def run():
+    global LOGF
+    os.makedirs("live_log", exist_ok=True)
+    LOGF = open(os.path.join("live_log", now().strftime("%Y-%m-%d") + ".txt"), "a", encoding="utf-8")
+    if not TOPIC:
+        log("⚠ 沒有設定 NTFY_TOPIC：訊號只會顯示在畫面，不會推播到手機")
+    cj = load_plan()
+    cfg, mkt = cj.get("cfg", {}), cj.get("mkt", 0)
+    warn_pct = cfg.get("warn_gap_pct", 1.0)
+    today = now().date()
+    stocks = {}
+    for sid, st in cj["stocks"].items():
+        side = st.get("wk")
+        if side in (1, -1) and side_ok(side, st, cfg, mkt) and len(st.get("closes", [])) >= 46:
+            st["side"] = side
+            st["key"] = ("otc_" if st.get("sym", "").endswith(".TWO") else "tse_") + sid + ".tw"
+            stocks[sid] = st
+    lbl = {1: "多", -1: "空", 0: "盤整"}
+    nl, ns = sum(1 for s in stocks.values() if s["side"] == 1), sum(1 for s in stocks.values() if s["side"] == -1)
+    head = f"清單 {cj.get('updated')}｜大盤{lbl.get(mkt)}｜監控 {len(stocks)} 檔（等金叉 {nl}、等死叉 {ns}）"
+    log(head)
+    if not stocks:
+        push("Mao 盤中：今天不監控", head + "\n方向一致的股票為 0（例如大盤盤整），照規則今天不做。", 2, ["zzz"])
+        return
+    push("Mao 盤中監控啟動", head, 2, ["robot"])
+    mis = MIS()
+    last = {}           # 最新價
+    warned = set()      # (代號, 第幾根) 已預警
+    done = set()        # 已收完的 K 棒序號
+    moved, t_start = False, time.time()
+    first = {}
+    while True:
+        t = now()
+        if t.hour > 13 or (t.hour == 13 and t.minute >= 36):
+            break
+        if (t.hour, t.minute) < (9, 0):
+            time.sleep(20)
+            continue
+        q = mis.quotes([s["key"] for s in stocks.values()])
+        for sid, (p, ts) in q.items():
+            if sid in stocks:
+                last[sid] = p
+                first.setdefault(sid, p)
+                if p != first[sid]:
+                    moved = True
+        if not moved and t.hour == 9 and t.minute >= 15 and len(last) == 0:
+            push("Mao 盤中", "09:15 還抓不到任何即時價（休市或 MIS 無法連線），程式結束。", 2, ["warning"])
+            return
+        # 哪一根 K 棒正在進行：bi＝已收完的根數
+        bi = sum(1 for h, m in BOUNDS if (t.hour, t.minute) >= (h, m) and not (h == 13 and m == 30 and t.minute < 33))
+        # 1) K 棒收盤 → 確認交叉
+        if bi > 0 and bi not in done:
+            done.add(bi)
+            hh, mm = BOUNDS[bi - 1]
+            for sid, st in stocks.items():
+                if sid not in last:
+                    continue
+                td = st.setdefault("today", [])
+                if len(td) < bi - 1:  # 程式晚開、漏掉前面的 K 棒：用目前價格補（近似）
+                    log(sid, f"漏了 {bi - 1 - len(td)} 根 K 棒，用目前價格補，今天的判斷會比較不準")
+                    td += [last[sid]] * (bi - 1 - len(td))
+                c = st["closes"] + td
+                f0, s0 = ma(c, 12), ma(c, 45)
+                st["today"].append(last[sid])
+                c = c + [last[sid]]
+                f1, s1, sp = ma(c, 12), ma(c, 45), ma(c, 45, 1)
+                side = st["side"]
+                crossed = (f0 <= s0 and f1 > s1) if side == 1 else (f0 >= s0 and f1 < s1)
+                slope_ok = (s1 > sp) if side == 1 else (s1 < sp)
+                if crossed and side_ok(side, st, cfg, mkt, slope_ok):
+                    kind = "金叉→買認購" if side == 1 else "死叉→買認售"
+                    hold = cfg.get("hold_days_call" if side == 1 else "hold_days_put", 3)
+                    push(f"‼ {sid} {st['name']} {kind}",
+                         f"{hh}:{mm:02d} 30分K 收 {round(last[sid], 2)}｜12MA {f1:.2f} {'>' if side == 1 else '<'} 45MA {s1:.2f}\n"
+                         f"建議權證：\n{wtext(st, side)}{rtext(st, side)}\n出場：約抱 {hold} 天，二日效率準則照用", 5, ["rotating_light"])
+                elif crossed:
+                    log(sid, st["name"], "交叉但 45MA 方向不符，不推播")
+        # 2) 盤中預警：現價逼近或越過交叉價
+        for sid, st in stocks.items():
+            if sid not in last or (sid, bi) in warned:
+                continue
+            c = st["closes"] + st.get("today", [])
+            f, s = ma(c, 12), ma(c, 45)
+            side = st["side"]
+            if (side == 1 and f > s) or (side == -1 and f < s):
+                continue  # 已經在交叉的另一邊
+            px = cross_price(c)
+            if not px:
+                continue
+            p = last[sid]
+            gap = (p / px - 1) * 100
+            over = gap >= 0 if side == 1 else gap <= 0
+            if over or abs(gap) <= warn_pct:
+                warned.add((sid, bi))
+                end = BOUNDS[bi] if bi < len(BOUNDS) else (13, 30)
+                if over:
+                    msg = f"現價 {round(p, 2)} 已{'站上' if side == 1 else '跌破'}交叉價 {px:.2f}，{end[0]}:{end[1]:02d} 這根收盤守住就{'金叉' if side == 1 else '死叉'}"
+                else:
+                    msg = f"現價 {round(p, 2)}，離交叉價 {px:.2f} 還差 {gap:+.2f}%（{end[0]}:{end[1]:02d} 收盤判斷）"
+                push(f"⚠ {sid} {st['name']} 快{'金叉' if side == 1 else '死叉'}", msg + rtext(st, side), 4, ["warning"])
+        time.sleep(POLL)
+    log("收盤，結束")
+    push("Mao 盤中監控結束", f"今天監控 {len(stocks)} 檔，詳細紀錄在 live_log 資料夾。", 1, ["checkered_flag"])
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "test":
+        if not TOPIC:
+            print("還沒設定 NTFY_TOPIC。請先依說明用 setx 設定，然後重新開一個命令視窗再試。")
+            sys.exit(1)
+        push("‼ Mao 測試：確認訊號", "這是「確認交叉」的鈴聲（最高優先）", 5, ["rotating_light"])
+        push("⚠ Mao 測試：預警", "這是「快交叉」的鈴聲（高優先）", 4, ["warning"])
+        push("Mao 測試：系統訊息", "這是啟動／結束等系統訊息（低優先）", 2, ["robot"])
+        print("已送出 3 則測試推播，請看手機。")
+    else:
+        run()

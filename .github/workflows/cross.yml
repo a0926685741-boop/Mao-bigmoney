@@ -1,12 +1,13 @@
 name: cross
 # 30分K 12/45 金叉死叉：掃描有權證、均量>3000張的股票，產生 cross.json（交叉價、預警）與回測 track/cross_bt.json
-# 不需要任何金鑰
+# 盤後通知（notify）產生 track/notify.txt 之後自動接著跑，把「【30分K 交叉】」段落加進 20:40 的盤後通知；不需要任何金鑰
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '47 22 * * 0-4'   # 台灣時間週一～五 06:47，趕在盤前簡報之前
+  workflow_run:
+    workflows: ["notify"]
+    types: [completed]
 concurrency:
-  group: repo-write
+  group: cross
   cancel-in-progress: false
 permissions:
   contents: write
@@ -23,7 +24,7 @@ jobs:
       - run: |
           git config user.name "bot"
           git config user.email "bot@users.noreply.github.com"
-          git add cross.json track/cross_bt.json cross_log.txt
+          git add cross.json track/cross_bt.json cross_log.txt track/notify.txt
           git diff --cached --quiet && exit 0
           git commit -m "cross"
           for i in 1 2 3 4 5; do git pull --rebase origin main && git push && break; sleep $((RANDOM % 10 + 5)); done

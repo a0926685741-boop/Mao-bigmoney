@@ -246,6 +246,26 @@ def backfill(hist, today):
     return latest
 
 
+def archive(hist, outdir):
+    """每日認購／認售成交排行永久保存：track/wrank/YYYY-MM.json，格式 {日期: {"tw": {...}, "ot": {...}}}
+    每檔標的 = [名稱, 認購成交金額, 認購筆數, 認售成交金額, 認售筆數]"""
+    d = os.path.join(outdir, "track", "wrank")
+    os.makedirs(d, exist_ok=True)
+    months = {}
+    for k in ("tw", "ot"):
+        for day_, v in hist.get(k, {}).items():
+            months.setdefault(day_[:7], {}).setdefault(day_, {})[k] = v
+    for m, days in months.items():
+        p = os.path.join(d, m + ".json")
+        try:
+            cur = json.load(open(p, encoding="utf-8"))
+        except Exception:
+            cur = {}
+        for day_, v in days.items():
+            cur.setdefault(day_, {}).update(v)
+        json.dump({x: cur[x] for x in sorted(cur)}, open(p, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+
+
 def trim(hist):
     for k in ("tw", "ot"):
         ds = sorted(hist[k].keys(), reverse=True)[:KEEP_DAYS]
@@ -358,6 +378,10 @@ def main(outdir="."):
     out["w"] = keep
     out["u"] = uinfo
     json.dump(out, open(os.path.join(outdir, "warrants.json"), "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+    try:
+        archive(hist, outdir)
+    except Exception as e:
+        log("wrank archive FAIL", e)
     trim(hist)
     json.dump(hist, open(hp, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
     log("done warrants", len(keep), "underlyings", len(uinfo), "hist tw days", len(hist["tw"]), "ot days", len(hist["ot"]))

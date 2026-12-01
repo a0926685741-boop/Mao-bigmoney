@@ -148,6 +148,38 @@ def rtext(st, side):
     return f"\n昨日{'認購' if side == 1 else '認售'}成交第{r[0]}名（{r[1]}百萬" + (f"、{r[2]}倍" if r[2] else "") + "）" if r else ""
 
 
+def hold_due(cj, today):
+    """今天需要做二日效率檢查的持股：第 2 天，或寬限後的第 3 天"""
+    E = cj.get("eff", {})
+    n2, grace = E.get("days", 2), E.get("grace_days", 1)
+    due = {}
+    for code, h in (cj.get("hold") or {}).items():
+        held = h["held"] + (1 if h["last_day"] < today.isoformat() else 0)
+        if held == n2 or (held == n2 + grace and h.get("status") == "寬限"):
+            h["held_today"] = held
+            h["key"] = ("otc_" if h["sym"].endswith(".TWO") else "tse_") + code + ".tw"
+            due[code] = h
+    return due
+
+
+def hold_check(code, h, p, E):
+    """13:15 用即時價判斷二日效率準則；回傳 (標題, 內容, 優先等級)"""
+    side, entry, held = h["side"], h["entry"], h["held_today"]
+    g, n2, grace = E.get("min_gain_pct", 2.0), E.get("days", 2), E.get("grace_days", 1)
+    gain = (p / entry - 1) * 100 * side
+    head = f"{code}｜{h['buy'][5:]} 買進 {entry}｜第 {held} 天｜現價 {round(p, 2)}（{'+' if gain >= 0 else ''}{gain:.1f}%{'，空方' if side == -1 else ''}）"
+    if gain >= g:
+        return f"✅ {code} 二日效率通過", head + f"\n已達 {g}%，續抱", 2
+    if held == n2 and gain >= 0:
+        c = h["closes"]
+        k = E.get("ma45_ded_bars", 9)
+        drop = sum(c[-45:-45 + k]) / k if len(c) >= 45 else None
+        if drop is not None and (drop <= p if side == 1 else drop >= p):
+            return f"⏳ {code} 二日效率：可寬限", head + f"\n未達 {g}%，但 30分 MA45 接下來扣的價格（平均 {drop:.2f}）對你有利，可寬限 {grace} 天\n（權證剩餘天數不到 {E.get('grace_min_days', 60)} 天就不寬限）", 4
+    why = "虧損" if gain < 0 else (f"寬限期滿仍未達 {g}%" if held > n2 else f"未達 {g}%，MA45 扣抵不利")
+    return f"‼ {code} 二日效率：收盤前賣", head + f"\n{why}，準則：收盤前賣出", 5
+
+
 def run():
     global LOGF
     os.makedirs("live_log", exist_ok=True)
@@ -165,19 +197,32 @@ def run():
             st["side"] = side
             st["key"] = ("otc_" if st.get("sym", "").endswith(".TWO") else "tse_") + sid + ".tw"
             stocks[sid] = st
+    due = hold_due(cj, today)
+    E = cj.get("eff", {})
+    hold_done = False
     lbl = {1: "多", -1: "空", 0: "盤整"}
     nl, ns = sum(1 for s in stocks.values() if s["side"] == 1), sum(1 for s in stocks.values() if s["side"] == -1)
     head = f"清單 {cj.get('updated')}｜大盤{lbl.get(mkt)}｜監控 {len(stocks)} 檔（等金叉 {nl}、等死叉 {ns}）"
     log(head)
-    if not stocks:
-        push("Mao 盤中：今天不監控", head + "\n方向一致的股票為 0（例如大盤盤整），照規則今天不做。", 2, ["zzz"])
+    near = cj.get("near") or []
+    if near:
+        head += "\n今天注意（收在交叉價以上／以下就交叉）："
+        for sid, nm, kind, lastp, px, gap in near[:8]:
+            head += f"\n• {sid} {nm} 快{kind}：{lastp} → {px}（{gap:+.1f}%）"
+    hl = cj.get("health")
+    if hl:
+        head += "\n" + hl
+    if due:
+        head += f"\n今天 13:15 檢查二日效率：{'、'.join(due)}"
+    if not stocks and not due:
+        push("Mao 盤中：今天不監控", head + "\n方向一致的股票為 0（例如大盤盤整），照規則今天不做；也沒有持股要檢查二日效率。", 2, ["zzz"])
         return
     push("Mao 盤中監控啟動", head, 2, ["robot"])
     mis = MIS()
     last = {}           # 最新價
     warned = set()      # (代號, 第幾根) 已預警
     done = set()        # 已收完的 K 棒序號
-    moved, t_start = False, time.time()
+    moved, seen = False, False
     first = {}
     while True:
         t = now()
@@ -186,14 +231,25 @@ def run():
         if (t.hour, t.minute) < (9, 0):
             time.sleep(20)
             continue
-        q = mis.quotes([s["key"] for s in stocks.values()])
+        q = mis.quotes([s["key"] for s in stocks.values()] + [h["key"] for h in due.values()])
+        # 0) 持股二日效率：13:15 檢查一次
+        if due and not hold_done and (t.hour, t.minute) >= (13, 15):
+            hold_done = True
+            for code, h in due.items():
+                if code in q:
+                    title, msg, pr = hold_check(code, h, q[code][0], E)
+                    push(title, msg, pr, ["hourglass"])
+                else:
+                    push(f"{code} 二日效率", "抓不到即時價，請自行確認", 4, ["warning"])
         for sid, (p, ts) in q.items():
             if sid in stocks:
                 last[sid] = p
                 first.setdefault(sid, p)
                 if p != first[sid]:
                     moved = True
-        if not moved and t.hour == 9 and t.minute >= 15 and len(last) == 0:
+        if q:
+            seen = True
+        if not seen and t.hour == 9 and t.minute >= 15:
             push("Mao 盤中", "09:15 還抓不到任何即時價（休市或 MIS 無法連線），程式結束。", 2, ["warning"])
             return
         # 哪一根 K 棒正在進行：bi＝已收完的根數

@@ -2,6 +2,8 @@ name: cross-lab
 # 金叉死叉改良實驗（研究用，手動執行）：濾網 × 出場 × 週期，結果在 cross_lab.txt。不需要任何金鑰
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "17 2 * * 6"   # 台灣時間週六 10:17 自動重跑
 concurrency:
   group: lab
   cancel-in-progress: false

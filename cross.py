@@ -24,6 +24,7 @@ DEFAULT = {
     "sleep": 0.4,
     "filter_market": True, "filter_daily": True, "day_ma": 20, "hold_days_call": 5, "hold_days_put": 3,
     "warrant": {"min_days": 90, "mny_min": -15, "mny_max": 0, "top_n": 3},
+    "health": {"days": 45, "min_n": 10, "call_win_min": 45, "put_win_min": 50},
     "filter_slope_call": False, "filter_slope_put": True, "filter_vol": False,
 }
 
@@ -334,6 +335,26 @@ def warrant_picks(rows, sid, kind, C):
     return [[w[0], w[1], w[9], w[21], w[19], w[17], w[20]] for w in c[:W.get("top_n", 3)]]
 
 
+def health(rows, C):
+    """策略健康度：最近 N 天、方向一致（週K＋大盤＋日K）的訊號，5 日後勝率與平均。明顯變差就提醒"""
+    H = C.get("health", {})
+    days, nmin = H.get("days", 45), H.get("min_n", 10)
+    cut = (dt.datetime.now(TZ).date() - dt.timedelta(days=days)).isoformat()
+    parts, warn = [], []
+    for side, nm, floor in ((1, "認購", H.get("call_win_min", 45)), (-1, "認售", H.get("put_win_min", 50))):
+        rs = [r for r in rows if r["side"] == side and r["date"] >= cut and "r5" in r
+              and r["wk"] == side and r["mkt"] == side and r["day"] == side]
+        if not rs:
+            parts.append(f"{nm} 0 筆")
+            continue
+        win = sum(r["r5"] > 0 for r in rs) / len(rs) * 100
+        avg = sum(r["r5"] for r in rs) / len(rs)
+        parts.append(f"{nm} {len(rs)} 筆 勝率{win:.0f}% 平均{avg:+.1f}%")
+        if len(rs) >= nmin and (win < floor or avg < 0):
+            warn.append(f"⚠ {nm}近期偏弱（勝率{win:.0f}%、平均{avg:+.1f}%），建議減碼或暫停")
+    return f"策略近 {days} 天（方向一致、抱 5 天）：" + "｜".join(parts) + ("\n" + "\n".join(warn) if warn else "")
+
+
 def notify_section(cj, C):
     """寫給盤後通知的一段文字（隔天的盤前清單）"""
     trc = {1: "多", -1: "空", 0: "盤整"}
@@ -353,6 +374,8 @@ def notify_section(cj, C):
             L.append(f"• {sid} {nm} 快{kind}：收 {last} → 交叉價 {px}（{gap:+.1f}%）{rk}")
     elif not sig:
         L.append("目前沒有方向一致、接近交叉的股票。")
+    if cj.get("health"):
+        L.append(cj["health"])
     L.append(f"建議：認購抱 {C['hold_days_call']} 天、認售抱 {C['hold_days_put']} 天左右，不設 3% 停損，二日效率準則照用。")
     return L
 
@@ -383,6 +406,61 @@ def write_notify(cj, C):
     out = out[:foot] + sec + out[foot:]
     open(p, "w", encoding="utf-8").write("\n".join(out) + "\n")
     log("已寫入盤後通知", len(sec), "行")
+
+
+def holdings(C, sym_cache):
+    """watch.txt 的持股（有買進日的）：給盤中程式做二日效率準則。
+    格式「代號 買進日 [進場價] [售]」，最後寫「售」＝做空方（買認售），否則視為多方。"""
+    R = {}
+    try:
+        E = json.load(open("rules.json", encoding="utf-8")).get("efficiency", {})
+    except Exception:
+        E = {}
+    try:
+        lines = [l.split("#")[0].split() for l in open("watch.txt", encoding="utf-8")]
+    except Exception:
+        return R
+    for t in lines:
+        if len(t) < 2 or len(t[1]) != 10:
+            continue
+        code, buy = t[0], t[1]
+        side = -1 if any(x in ("售", "P", "p") for x in t[2:]) else 1
+        price = next((float(x) for x in t[2:] if x.replace(".", "", 1).isdigit()), None)
+        sym = sym_cache.get(code)
+        daily = yahoo(sym, "1d", "6mo") if sym else []
+        if not daily:
+            sym, daily = None, []
+            for suf in (".TW", ".TWO"):
+                daily = yahoo(code + suf, "1d", "6mo")
+                if len(daily) > 5:
+                    sym = code + suf
+                    break
+        if not sym:
+            continue
+        bars = yahoo(sym, "30m", "60d")
+        d = [(day(x[0]).isoformat(), x[4]) for x in daily]
+        idx = next((i for i, r in enumerate(d) if r[0] >= buy), None)
+        if idx is None:
+            continue
+        entry = price or d[idx][1]
+        held = len(d) - 1 - idx
+        c = [round(b[4], 2) for b in bars[-60:]]
+        status = None
+        n2, g = E.get("days", 2), E.get("min_gain_pct", 2.0)
+        if held >= n2:
+            g2 = (d[idx + n2][1] / entry - 1) * 100 * side
+            k = E.get("ma45_ded_bars", 9)
+            drop = sum(c[-45:-45 + k]) / k if len(c) >= 45 else None
+            if g2 >= g:
+                status = "通過"
+            elif g2 < 0 or drop is None:
+                status = "賣出"
+            else:
+                status = "寬限" if (drop <= c[-1] if side == 1 else drop >= c[-1]) else "賣出"
+        R[code] = {"sym": sym, "side": side, "buy": buy, "entry": round(entry, 2), "held": held,
+                   "last_day": d[-1][0], "status": status, "closes": c}
+        time.sleep(C["sleep"])
+    return R
 
 
 def sym_of(sid):
@@ -468,7 +546,13 @@ def main():
             near.append([sid, s["name"], "金叉" if want_gold else "死叉", s["last"], s["cross_px"], s["gap_pct"]])
     near = [x for x in near if abs(x[5]) <= C.get("near_pct", 3.0)]
     near.sort(key=lambda x: abs(x[5]))
-    cj = {"updated": now, "mkt": mnow, "rank_day": rank_day,
+    try:
+        hold = holdings(C, sym_cache)
+    except Exception as e:
+        log("持股資料失敗", e)
+        hold = {}
+    cj = {"updated": now, "mkt": mnow, "rank_day": rank_day, "hold": hold, "health": health(all_rows, C),
+          "eff": {k: v for k, v in json.load(open("rules.json", encoding="utf-8")).get("efficiency", {}).items() if not k.startswith("_")},
           "cfg": {k: C[k] for k in ("fast", "slow", "min_avg_vol", "week_ma", "warn_gap_pct", "filter_market", "filter_daily",
                                     "filter_slope_call", "filter_slope_put", "hold_days_call", "hold_days_put")},
           "summary": summary, "near": near[:30], "stocks": out_stocks, "sym": sym_cache, "trend_label": trc}

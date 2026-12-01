@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>30分K 交叉</title>
+<style>
+:root{--bg:#0b0f14;--card:#141a22;--fg:#e5e7eb;--mut:#9ca3af;--line:#243041;--up:#f87171;--dn:#4ade80;--ac:#38bdf8;--wb:#422006;--wf:#fcd34d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 system-ui,"Noto Sans TC","Microsoft JhengHei",sans-serif}
+.w{max-width:920px;margin:0 auto;padding:12px 14px 40px}a{color:var(--ac);text-decoration:none}
+h1{font-size:20px;margin:4px 0}h2{font-size:16px;margin:0 0 8px}.m{color:var(--mut);font-size:13px}
+.c{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:12px 0}
+.tw{overflow-x:auto}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:5px 6px;border-top:1px solid var(--line);text-align:right;font-size:14px;white-space:nowrap}
+th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}th{color:var(--mut);font-weight:500;border-top:0}
+.u{color:var(--up)}.d{color:var(--dn)}.b{display:inline-block;padding:1px 8px;border-radius:9px;font-size:13px;background:var(--line)}
+.warn{background:var(--wb);color:var(--wf);padding:6px 10px;border-radius:8px;margin:6px 0;font-size:14px}
+input{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:5px 8px;width:140px}
+</style></head><body><div class="w">
+<div><a href="index.html">‹ 監盤</a>　<a href="screener.html">選股</a>　<a href="warrant.html">權證</a></div>
+<h1>30分K 12MA／45MA 交叉</h1>
+<div class="m" id="upd">載入中…</div>
+<div id="app"></div>
+<div class="c m">規則：週K、大盤、個股日K 方向一致才做；金叉買認購（抱約 5 天）、死叉買認售（抱約 3 天，另要 45MA 方向一致）；不設 3% 停損，二日效率準則照用。交叉價＝下一根 30分K 收在這個價格，12MA 剛好等於 45MA。權證成交排行只是參考欄位，還沒當條件。資料來源 Yahoo、證交所、櫃買中心，屬估計值，非買賣建議。</div>
+</div>
+<script>
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const T={1:'多','-1':'空',0:'盤整'};
+const tr=x=>`<span class="${x==1?'u':x==-1?'d':''}">${T[x]??'—'}</span>`;
+const pc=x=>x==null?'—':(x>0?'+':'')+Number(x).toFixed(2)+'%';
+const card=(t,b)=>`<div class="c"><h2>${t}</h2>${b}</div>`;
+const rk=(s,k)=>{const r=(s.rank||{})[k];return r?`#${r[0]}${r[2]?'／'+r[2]+'倍':''}`:'—'};
+const ws=a=>(a||[]).slice(0,2).map(w=>`${esc(w[0])} ${esc(w[1])}<span class="m">（${w[2]}天、價外${Math.abs(w[3]).toFixed(0)}%、槓桿${w[4]}）</span>`).join('<br>')||'<span class="m">無符合條件</span>';
+Promise.all([fetch('cross.json?t='+Date.now()).then(r=>r.json()),fetch('track/cross_bt.json?t='+Date.now()).then(r=>r.json()).catch(()=>null)]).then(([c,bt])=>{
+  let h='';const S=c.stocks,sm=c.summary;
+  document.getElementById('upd').textContent=`更新 ${c.updated}｜權證排行日 ${c.rank_day||'—'}`;
+  h+=card('今日狀態',`<div>大盤 ${tr(c.mkt)}｜週K 多 ${sm['多頭週K']}／空 ${sm['空頭週K']}／盤整 ${sm['盤整週K']}｜標的池 ${Object.keys(S).length} 檔</div>`+
+    (c.mkt==0?'<div class="warn">大盤盤整：照規則多空都不做</div>':'')+(c.health?`<div class="m">${esc(c.health).replace(/\n/g,'<br>')}</div>`:''));
+  const sig=Object.entries(S).filter(([k,s])=>['金叉','死叉'].includes(s.signal));
+  h+=card('今天交叉',sig.length?`<div class="tw"><table><tr><th>代號</th><th>名稱</th><th>訊號</th><th>方向一致</th><th>收</th><th>推薦權證</th></tr>${sig.map(([k,s])=>`<tr><td>${k}</td><td>${esc(s.name)}</td><td class="${s.signal=='金叉'?'u':'d'}">${s.signal}</td><td>${s.aligned?'✅':'✗'}</td><td>${s.last}</td><td style="text-align:left">${ws(s.signal=='金叉'?s.wc:s.wp)}</td></tr>`).join('')}</table></div>`:'<div class="m">今天沒有交叉。</div>');
+  h+=card('明天注意（方向一致、離交叉價 ≤ 3%）',c.near.length?`<div class="tw"><table><tr><th>代號</th><th>名稱</th><th>等</th><th>收</th><th>交叉價</th><th>距離</th><th>權證成交排名</th><th>推薦權證</th></tr>${c.near.map(([k,n,kind,l,p,g])=>{const s=S[k]||{};return `<tr><td>${k}</td><td>${esc(n)}</td><td class="${kind=='金叉'?'u':'d'}">${kind}</td><td>${l}</td><td>${p}</td><td>${pc(g)}</td><td>${rk(s,kind=='金叉'?'c':'p')}</td><td style="text-align:left">${ws(kind=='金叉'?s.wc:s.wp)}</td></tr>`}).join('')}</table></div>`:'<div class="m">目前沒有。</div>');
+  h+=card('全部標的 <input id="q" placeholder="搜尋代號／名稱">',`<div class="tw"><table id="all"><tr><th>代號</th><th>名稱</th><th>週K</th><th>日K</th><th>收</th><th>12MA</th><th>45MA</th><th>交叉價</th><th>距離</th><th>認購排名</th><th>認售排名</th></tr>${Object.entries(S).sort((a,b)=>Math.abs(a[1].gap_pct??999)-Math.abs(b[1].gap_pct??999)).map(([k,s])=>`<tr data-k="${k} ${esc(s.name)}"><td>${k}</td><td>${esc(s.name)}</td><td>${tr(s.wk)}</td><td>${tr(s.day)}</td><td>${s.last}</td><td>${s.m12}</td><td class="${s.m45_up?'u':'d'}">${s.m45}</td><td>${s.cross_px??'—'}</td><td>${pc(s.gap_pct)}</td><td>${rk(s,'c')}</td><td>${rk(s,'p')}</td></tr>`).join('')}</table></div><div class="m">45MA 紅＝上揚、綠＝下彎；依離交叉價遠近排序</div>`);
+  if(bt){const g=bt.groups,keys=['配合週K','配合週K＋大盤＋日K','配合週K＋大盤＋日K＋45MA方向'],f=v=>v?`${v.win}%／${v.avg>0?'+':''}${v.avg}%`:'—';
+    h+=card(`近 60 天回測（${bt.pool} 檔、${bt.events} 次交叉；預警命中 ${bt.warn.hit_pct}%）`,`<div class="tw"><table><tr><th>訊號</th><th>條件</th><th>次數</th><th>2日</th><th>5日</th><th>二日效率過關</th></tr>${Object.entries(g).map(([sd,G])=>keys.map(k=>`<tr><td>${sd}</td><td>${k}</td><td>${G[k].n}</td><td>${f(G[k].r2)}</td><td>${f(G[k].r5)}</td><td>${G[k].eff_pass??'—'}%</td></tr>`).join('')).join('')}</table></div><div class="m">勝率／平均報酬（現股，認售已反向計算）。2 年完整研究見 cross_lab.txt、breakout_lab.txt</div>`)}
+  document.getElementById('app').innerHTML=h;
+  const q=document.getElementById('q');q.oninput=()=>{const v=q.value.trim();document.querySelectorAll('#all tr[data-k]').forEach(r=>r.style.display=!v||r.dataset.k.includes(v)?'':'none')};
+}).catch(e=>{document.getElementById('upd').textContent='資料讀取失敗：'+e});
+</script></body></html>

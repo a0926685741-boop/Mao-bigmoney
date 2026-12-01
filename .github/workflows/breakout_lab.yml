@@ -1,0 +1,26 @@
+name: breakout-lab
+# 認購新訊號實驗（研究用，手動執行）：整理區帶量突破，結果在 breakout_lab.txt。不需要任何金鑰
+on:
+  workflow_dispatch:
+concurrency:
+  group: repo-write
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python3 breakout_lab.py
+      - run: |
+          git config user.name "bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add track/breakout_lab.json breakout_lab.txt
+          git diff --cached --quiet && exit 0
+          git commit -m "breakout lab"
+          for i in 1 2 3 4 5; do git pull --rebase origin main && git push && break; sleep $((RANDOM % 10 + 5)); done

@@ -180,11 +180,18 @@ def build(R):
     n = R.get("push", {}).get("top_n", 3); rr = R.get("exit", {}).get("rr_min", 2)
     rows, keys = track.screen(D, R)
     rows = [r for r in rows if r["date"] == asof]
-    passed = [r for r in rows if r["pass"]][:n]
+    allp = [r for r in rows if r["pass"]]
+    rr_ok = lambda r: (P.get(r["code"]) or {}).get("rr1") is not None and P[r["code"]]["rr1"] >= rr
+    good = [r for r in allp if rr_ok(r)]   # 先挑風報比夠的，再照命中數排
+    passed = good[:n]
     musts = [k for k in keys if R["screener"]["modes"][k] == "must"]
     if passed:
-        M.append(f"【今日選股 前 {len(passed)} 檔】（共 {sum(r['pass'] for r in rows)} 檔通過必要條件）")
+        M.append(f"【今日選股 前 {len(passed)} 檔】（{len(allp)} 檔通過必要條件，其中 {len(good)} 檔風報比 ≥ {rr}）")
         show = passed
+    elif allp:
+        M.append(f"【今日選股】{len(allp)} 檔通過必要條件，但沒有一檔風報比 ≥ {rr}，照紀律今天不買。")
+        M.append(f"命中最多的 {n} 檔（只供觀察）：")
+        show = allp[:n]
     else:
         M.append("【今日選股】沒有股票通過全部必要條件。")
         M.append(f"命中最多的 {n} 檔（只供觀察）：")

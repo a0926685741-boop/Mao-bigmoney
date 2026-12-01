@@ -1,0 +1,28 @@
+name: backtest
+# 歷史回測：每週六早上用最新 data.json 重算一次（約 5 分鐘），結果在成效頁；改了 rules.json 想馬上看，可手動按 Run workflow
+on:
+  schedule:
+    - cron: "17 1 * * 6"   # 台灣時間週六 09:17
+  workflow_dispatch:
+concurrency:
+  group: repo-write
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python backtest.py
+      - run: |
+          git config user.name "bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add track/backtest.json
+          git diff --cached --quiet && exit 0
+          git commit -m "backtest"
+          for i in 1 2 3 4 5; do git pull --rebase origin main && git push && break; sleep $((RANDOM % 10 + 5)); done

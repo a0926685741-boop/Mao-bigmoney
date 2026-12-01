@@ -15,7 +15,7 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,t
 <div class="w">
 <div class="pn"><div id="hd" class="m">讀取中…</div><div class="seg" id="seg" style="margin-top:8px"></div></div>
 <div id="app"></div>
-<div id="night"></div><div class="pn m" id="note"></div>
+<div id="bt"></div><div id="night"></div><div class="pn m" id="note"></div>
 </div>
 <script>
 const $=s=>document.querySelector(s);
@@ -48,4 +48,15 @@ fetch('night.json?'+Date.now()).then(r=>r.json()).then(N=>{const S=N.stats,B=S.b
  const G=S.grid;h+=`<div class="pn"><h2>門檻測試（${G.tested} 組）</h2><div class="m">前 2/3（${G.train}）找門檻，後 1/3（${G.test}）檢查；兩段都要有 ${min} 次以上才列出，依兩段中較差的準確率排序。</div><div class="tw"><table><tr><th>夜盤</th><th>外資</th><th>量佔比</th><th>前段準</th><th>後段準</th><th>成立比例</th></tr>${(G.top||[]).map(x=>`<tr><td>${x.move}</td><td>${x.fx} 口</td><td>${x.vol}%</td><td>${pt(x.train_acc)}</td><td>${pt(x.test_acc)}</td><td>${pt(x.coverage)}</td></tr>`).join('')||'<tr><td class="m" colspan="6">還沒有足夠資料</td></tr>'}</table></div><div class="m">「準」＝盤中（開盤→收盤）走勢跟劇本一樣的比例，50% 等於丟銅板。要改門檻，到 rules.json 的 night 那一段改。</div></div>`;
  h+=`<div class="pn"><h2>最近 15 天</h2><div class="tw"><table><tr><th>日期</th><th>劇本</th><th>夜盤</th><th>量佔比</th><th>外資</th><th>開盤</th><th>盤中</th></tr>${N.recent.slice().reverse().map(x=>`<tr><td>${x.date.slice(5)}</td><td>${x.label}</td><td>${x.n_chg==null?'—':(x.n_chg>0?'+':'')+x.n_chg}</td><td>${x.share==null?'—':x.share+'%'}</td><td>${x.fx==null?'—':(x.fx>0?'+':'')+x.fx}</td><td>${pc(x.gap)}</td><td>${pc(x.day)}</td></tr>`).join('')}</table></div><div class="m">${N.note}</div></div>`;
  $('#night').innerHTML=h;if(location.hash==='#night')document.getElementById('nightsec').scrollIntoView()}).catch(()=>{$('#night').innerHTML='<div class="pn m">還沒有夜盤劇本資料（night.json），等雲端第一次跑完就會出現。</div>'});
+
+let BT=null,BH='20';
+function btDraw(){const B=BT;if(!B)return;const r=(nm,o)=>{o=o&&o[BH];if(!o||!o.n)return `<tr><td>${nm}</td><td colspan="5" class="m">沒有樣本</td></tr>`;return `<tr><td>${nm}${o.n<B.min_samples?' <span class="warn">樣本少</span>':''}</td><td>${o.n}<div class="m">${o.days} 天</div></td><td>${pt(o.win)}</td><td>${pc(o.avg)}</td><td>${pc(o.med)}</td><td>${pc(o.excess)}</td></tr>`};
+ const sw=`<div class="seg">${B.horizons.map(x=>`<button onclick="BH='${x}';btDraw()" class="${String(x)===BH?'on':''}">${x} 日</button>`).join('')}</div>`;
+ let h=`<div class="pn" id="btsec"><h2>歷史回測（${B.period}，${B.stocks} 檔，${B.samples.toLocaleString()} 筆）</h2>${sw}<div class="m">進場＝訊號隔天開盤，出場＝第 ${BH} 天收盤。整個股票池同期平均：勝率 ${pt(B.all[BH].win)}、平均 ${pc(B.all[BH].avg)}。</div>
+ <h3>必要條件組合</h3><div class="tw"><table>${head}${Object.entries(B.combos).map(([k,v])=>r(k,v)).join('')}${Object.entries(B.halves||{}).map(([k,v])=>r('目前組合｜'+k,v)).join('')}</table></div>
+ <h3>頻寬門檻放寬（其他必要條件不變）</h3><div class="tw"><table>${head}${B.bw.map(x=>r('≤ 半年最低 × '+x.level+(x.level===B.bw_mult?'（目前）':''),x)).join('')}</table></div>
+ <h3>各條件單獨看</h3><div class="tw"><table><tr><th>條件</th><th>命中筆數</th><th>命中贏基準</th><th>沒命中贏基準</th><th>差距</th></tr>${Object.values(B.cond).map(c=>{const a=c.hit[BH],b=c.miss[BH],d=a.n&&b.n?a.excess-b.excess:null;return [d,`<tr><td>${c.name}<div class="m">${{must:'必要',bonus:'加分',off:'忽略'}[c.mode]||''}</div></td><td>${a.n||0}</td><td>${pc(a.excess)}</td><td>${pc(b.excess)}</td><td>${pc(d)}</td></tr>`]}).sort((x,y)=>(y[0]??-99)-(x[0]??-99)).map(x=>x[1]).join('')}</table></div>
+ <div class="m">${B.note} 同一檔股票連續幾天都命中會重複計算，「天」數比筆數更能代表獨立機會。要改條件，到 rules.json 改 modes 或 bw_mult。更新：${B.generated}</div></div>`;
+ $('#bt').innerHTML=h}
+fetch('track/backtest.json?'+Date.now()).then(r=>r.json()).then(j=>{BT=j;btDraw()}).catch(()=>{$('#bt').innerHTML='<div class="pn m">還沒有回測資料（track/backtest.json）。</div>'});
 </script></body></html>

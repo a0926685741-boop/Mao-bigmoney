@@ -36,6 +36,8 @@ def val(s, k, R):
             return None
         last = d[-5:]
         return sum(x[1] for x in last) / len(last) <= R["screener"].get("dtx_max_pct", 40)
+    if k == "c11" and q.get("bwr") is not None:   # 頻寬門檻可在 rules.json 調整
+        return q["bwr"] <= R["screener"].get("bw_mult", 1.05) + 1e-9
     if k == "hmm":
         h = s.get("hmm")
         return (not (h["now_i"] == 2 and h["mu"][2] < 0)) if h else None

@@ -17,11 +17,13 @@ h1{font-size:16px;margin:0}a{color:var(--ac);text-decoration:none}small,.m{color
 </style></head><body>
 <header><h1>選股</h1><span><a href="perf.html">成效</a>｜<a href="index.html">監盤 ›</a> <small id="upd"></small></span></header>
 <div class="w">
+<div class="pn"><b>一鍵檢查</b> <span class="m">輸入代號或名稱，照 5 層檢查</span><div class="seg"><input id="ck" placeholder="例如 2615 或 萬海" style="flex:1;min-width:0;padding:7px 10px;border-radius:6px;border:1px solid var(--l);background:var(--bg);color:var(--t);font-size:15px" enterkeyhint="go"><button onclick="chk()">檢查</button></div><div id="ckr"></div></div>
+<div id="nm"></div>
 <div id="nt"></div><details class="pn" open><summary>條件設定（點按鈕切換：必要／加分／忽略）</summary><div id="tl" class="seg" style="align-items:center;flex-wrap:wrap"></div><div id="cf"></div></details>
 <div id="sum" class="m" style="margin-bottom:8px"></div><div id="rs" class="grid"></div></div>
 <script>
 const $=s=>document.querySelector(s);
-const CD=[['週線潛伏'],['c1','量縮＋小紅小黑'],['c2','位階：近季線／半年線或布林中下軌'],['c5','營收 YoY 連 3 月遞增'],['c11','布林頻寬近半年低'],['c12','借券賣出餘額下降'],['c13','月線中軌向上／走平'],['c3','未出現攻擊失敗'],['進場日線'],['d7','回檔後帶量紅K（離頸線 ≤ 3%）'],['d14','20 日新高＋半年線有撐'],['d15','投本比：近3日為正且今日 > 0.2%'],['輔助'],['grp','同族群強勢（族群平均漲幅 > 0）'],['hmm','HMM 非「高波動且日均報酬為負」'],['dtx','避開當沖過熱（當沖率5日均 ≤ 40%）']];
+const CD=[['週線潛伏'],['c1','量縮＋小紅小黑'],['c2','位階：近季線／半年線或布林中下軌'],['c5','營收 YoY 連 3 月遞增'],['c11','布林頻寬近半年低（門檻見 rules.json 的 bw_mult）'],['c12','借券賣出餘額下降'],['c13','月線中軌向上／走平'],['c3','未出現攻擊失敗'],['進場日線'],['d7','回檔後帶量紅K（離頸線 ≤ 3%）'],['d14','20 日新高＋半年線有撐'],['d15','投本比：近3日為正且今日 > 0.2%'],['輔助'],['grp','同族群強勢（族群平均漲幅 > 0）'],['hmm','HMM 非「高波動且日均報酬為負」'],['dtx','避開當沖過熱（當沖率5日均 ≤ 40%）']];
 const SH={c1:'量縮',c2:'位階',c5:'營收',c11:'頻寬',c12:'借券',c13:'月線',c3:'未失敗',d7:'回檔紅K',d14:'新高',d15:'投本比',grp:'族群',hmm:'風險'};
 let DEF={c2:'must',c11:'must',c13:'must',c3:'must',c1:'bonus',c5:'bonus',c12:'bonus',d7:'bonus',d14:'bonus',d15:'bonus',grp:'bonus',hmm:'off',dtx:'off'};// 備用；實際預設讀 rules.json
 const ML={must:'必要',bonus:'加分',off:'忽略'},NX={must:'bonus',bonus:'off',off:'must'};
@@ -31,7 +33,7 @@ function tools(){const n=diffN();$('#tl').innerHTML=`<span class="m">預設值�
 function resetCfg(){localStorage.removeItem('scfg');cfg=Object.assign({},DEF);cf();run()}
 function exportCfg(){const t=JSON.stringify(Object.assign({},DEF,cfg));const ok=navigator.clipboard?navigator.clipboard.writeText(t).then(()=>1,()=>0):Promise.resolve(0);ok.then(r=>prompt(r?'已複製。到 GitHub 打開 rules.json，把 "modes" 後面的大括號整段換成這段：':'複製下面這段，到 GitHub 打開 rules.json，把 "modes" 後面的大括號整段換成這段：',t))}
 const pc=v=>`<span class="${v>0?'up':v<0?'dn':''}">${v>0?'+':''}${v.toFixed(2)}%</span>`;
-const val=(s,k)=>{const q=s.sc;if(!q)return null;if(k==='grp')return q.grp?q.grp.avg>0:null;if(k==='dtx'){const d=s.dt;return d&&d.length?d.slice(-5).reduce((x,y)=>x+y[1],0)/Math.min(5,d.length)<=40:null}if(k==='hmm')return s.hmm?!(s.hmm.now_i===2&&s.hmm.mu[2]<0):null;return q[k]===undefined?null:q[k]};
+let BWM=1.05;const val=(s,k)=>{const q=s.sc;if(!q)return null;if(k==='c11'&&q.bwr!=null)return q.bwr<=BWM+1e-9;if(k==='grp')return q.grp?q.grp.avg>0:null;if(k==='dtx'){const d=s.dt;return d&&d.length?d.slice(-5).reduce((x,y)=>x+y[1],0)/Math.min(5,d.length)<=40:null}if(k==='hmm')return s.hmm?!(s.hmm.now_i===2&&s.hmm.mu[2]<0):null;return q[k]===undefined?null:q[k]};
 function cf(){tools();$('#cf').innerHTML=CD.map(x=>x.length===1?`<div class="sec">${x[0]}</div>`:`<div class="rw"><span>${x[1]}</span><button class="m-${cfg[x[0]]}" data-k="${x[0]}">${ML[cfg[x[0]]]}</button></div>`).join('')}
 $('#cf').onclick=e=>{const b=e.target.closest('button');if(!b)return;cfg[b.dataset.k]=NX[cfg[b.dataset.k]];localStorage.setItem('scfg',JSON.stringify(cfg));cf();run()};
 function run(){const ks=CD.filter(x=>x.length>1).map(x=>x[0]).filter(k=>cfg[k]!=='off'),rows=[];let tot=0,nodata=0;
@@ -53,6 +55,37 @@ function nightCard(){const t=NJ&&NJ.today;if(!t||!t.date){$('#nt').innerHTML='';
  const f=(x,n=0)=>x==null?'—':(x>0?'+':'')+Number(x).toFixed(n);
  $('#nt').innerHTML=`<div class="pn"><div class="hd"><b>今日夜盤劇本　${t.label}${t.strength?'（'+t.strength+'）':''}</b><small>${t.date}</small></div><div>${t.text}${t.why&&t.why.length?'<div class="m">'+t.why.join('；')+'</div>':''}</div><div class="m" style="margin-top:4px">夜盤 ${f(t.n_chg)} 點（${f(t.n_pct,2)}%）｜量佔比 ${t.share==null?'—':t.share+'%'}｜外資夜盤淨額 ${f(t.fx)} 口</div>${t.history?`<div class="m">${t.history}</div>`:''}<div class="m">門檻：${NJ.rules.pct_min!=null&&NJ.rules.pct_min!==''?NJ.rules.pct_min+'%':NJ.rules.pts_min+' 點'}、量佔比 ${NJ.rules.vol_share_weak}%、外資 ${NJ.rules.foreign_net_min} 口（rules.json 可改）｜<a href="perf.html#night">看統計驗證 ›</a></div></div>`}
 fetch('night.json?'+Date.now()).then(r=>r.json()).then(j=>{NJ=j;nightCard();if(D)run()}).catch(()=>{});
+let PM=null,NMJ=null,RR=2;
+fetch('premarket.json?'+Date.now()).then(r=>r.json()).then(j=>PM=j).catch(()=>{});
+fetch('track/nearmiss.json?'+Date.now()).then(r=>r.json()).then(j=>{NMJ=j;nmCard()}).catch(()=>{});
+function nmCard(){const j=NMJ;if(!j)return;let h;if(j.items&&j.items.length)h=`<div class="pn"><b>差一步</b> <span class="m">只差 1 個必要條件（${j.asof}，看收盤價）</span>${j.items.map(x=>`<div class="rw"><span><a href="#" onclick="$('#ck').value='${x.code}';chk();return false">${x.code} ${x.name}</a> 收 ${x.close}｜缺${x.miss}</span><span class="m">${x.how}</span></div>`).join('')}<div class="m">${j.note}</div></div>`;else if(j.bw_closest&&j.bw_closest.length)h=`<div class="pn m"><b style="color:var(--t)">差一步</b>：目前沒有。頻寬最接近：${j.bw_closest.map(b=>`${b.code} ${b.name} ${b.bwr.toFixed(1)} 倍`).join('、')}（要 ≤ ${j.bw_mult}）。大盤波動收斂後才會出現。</div>`;else h='';$('#nm').innerHTML=h}
+$('#ck').addEventListener('keydown',e=>{if(e.key==='Enter')chk()});
+function chk(){const q=$('#ck').value.trim();if(!q)return;if(!D){$('#ckr').innerHTML='<div class="m">資料還在載入，請稍等再按一次</div>';return}
+ let code=Object.keys(D.stocks).find(c=>c.toUpperCase()===q.toUpperCase())||Object.keys(D.stocks).find(c=>(D.stocks[c].name||'')===q)||Object.keys(D.stocks).find(c=>(D.stocks[c].name||'').includes(q));
+ if(!code){$('#ckr').innerHTML=`<div class="m" style="margin-top:8px">「${q}」不在股票池（目前 ${Object.keys(D.stocks).length} 檔）。可以把代號貼給 Claude 分析，或加進 pool.txt。</div>`;return}
+ const s=D.stocks[code],d=s.d,L=d[d.length-1],P=d[d.length-2]||L,out=[];let bad=0,warn=0;
+ const line=(ok,t,x)=>{if(ok===false)bad++;if(ok===null)warn++;out.push(`<div class="rw" style="align-items:flex-start"><span style="min-width:22px">${ok===true?'✅':ok===false?'❌':'⚠️'}</span><span style="flex:1"><b>${t}</b><div class="m">${x}</div></span></div>`)};
+ // 1 大環境
+ const t=NJ&&NJ.today,f=PM&&PM.foreign;let e1=true,x1=[];
+ if(t&&t.label){x1.push(`夜盤劇本 ${t.label}：${t.text}`);if(t.label.includes('③'))e1=false;else if(t.label.includes('①')||t.label.includes('②')||t.label.includes('④'))e1=null}
+ if(f&&f.net!=null){x1.push(`外資台指期淨 ${Math.round(f.net).toLocaleString()} 口（5日 ${f.d5_net>0?'+':''}${Math.round(f.d5_net||0).toLocaleString()}）`);if(f.net<-80000&&e1===true)e1=null}
+ line(e1,'1 大環境',x1.join('；')||'沒有資料');
+ // 2 候選股
+ const ks=CD.filter(x=>x.length>1).map(x=>x[0]).filter(k=>cfg[k]!=='off'),mu=ks.filter(k=>cfg[k]==='must'),v={};ks.forEach(k=>v[k]=val(s,k));
+ const miss=mu.filter(k=>v[k]!==true),sc=ks.filter(k=>v[k]===true).length;
+ line(miss.length?false:true,'2 選股條件',`必要條件${miss.length?'缺：'+miss.map(k=>SH[k]).join('、'):'全部通過'}｜命中 ${sc}/${ks.length}${s.sc&&s.sc.bwr!=null?'｜頻寬為半年低點的 '+s.sc.bwr.toFixed(2)+' 倍':''}`);
+ // 3 籌碼
+ const I=(s.inst||[]).slice(-3),G=(s.mg||[]).slice(-3),fx=I.reduce((a,r)=>a+(r[1]||0),0),tx=I.reduce((a,r)=>a+(r[2]||0),0),mc=G.reduce((a,r)=>a+(r[2]||0),0);
+ let c3=I.length?(fx>0||tx>0):null;if(I.length&&fx<0&&mc>0)c3=false;
+ line(c3,'3 籌碼（近 3 日）',I.length?`外資 ${fx>0?'+':''}${fx.toLocaleString()} 張｜投信 ${tx>0?'+':''}${tx.toLocaleString()} 張｜融資 ${mc>0?'+':''}${mc.toLocaleString()} 張${fx<0&&mc>0?'｜⚠️外資賣、融資增（散戶接刀）':''}`:'沒有法人資料');
+ // 4 風報比
+ const p=PL&&PL.plans&&PL.plans[code];RR=(PL&&PL.rr_min)||2;
+ line(p?(p.rr1!=null&&p.rr1>=RR&&p.stop_pct>-10):null,'4 交易規劃',p?`以 ${p.last} 估：停損 ${p.stop}（${p.stop_pct}%）｜T1 ${p.T1}｜T2 ${p.T2}｜風報比 ${p.rr1}${p.rr1<RR?'（低於 '+RR+'）':''}${p.stop_pct<=-10?'｜停損超過 10%，要減量':''}`:'沒有交易規劃資料');
+ // 5 紀律
+ const nm=NMJ&&NMJ.items&&NMJ.items.find(x=>x.code===code);
+ out.push(`<div class="rw" style="align-items:flex-start"><span style="min-width:22px">📌</span><span style="flex:1"><b>5 進場後紀律</b><div class="m">${p?'收盤跌破 '+p.stop+' 出場、不攤平；':''}權證 2 天內現股沒漲 2% 就出場；獲利後用移動停損${p&&p.ma10?'（10日線 '+p.ma10+'）':''}${nm?'<br>差一步：'+nm.how:''}</div></span></div>`);
+ const vd=bad?['不買','" style="color:#f59e0b']:warn?['只觀察','m']:['可考慮','" style="color:var(--ac)'],ch=(L[4]/P[4]-1)*100;
+ $('#ckr').innerHTML=`<div style="margin-top:8px" class="hd"><b>${code} ${s.name||''}　收 ${L[4]} <span class="${ch>0?'up':ch<0?'dn':''}">${ch>0?'+':''}${ch.toFixed(2)}%</span></b><small>${L[0]}</small></div><div style="font-size:18px;margin:6px 0" class="${vd[1]}">結論：${vd[0]}</div>${out.join('')}<div class="m">❌ 任一項就不買；⚠️ 只觀察。資料為盤後收盤，不是即時價。參考數字，非買賣建議。</div>`}
 function add(c){const w=JSON.parse(localStorage.getItem('watch')||'[]');if(!w.includes(c))w.push(c);localStorage.setItem('watch',JSON.stringify(w));alert(c+' 已加入監盤清單（共 '+w.length+' 檔，存在這個瀏覽器）')}
-fetch('rules.json?'+Date.now()).then(r=>r.json()).then(R=>{if(R&&R.screener&&R.screener.modes){DEF=Object.assign({},R.screener.modes);cfg=Object.assign({},DEF,JSON.parse(localStorage.getItem('scfg')||'{}'))}}).catch(()=>{}).finally(()=>{cf();if(D)run()});fetch('data.json?'+Date.now()).then(r=>r.json()).then(j=>{D=j;$('#upd').textContent='更新 '+j.updated;run()}).catch(e=>$('#sum').textContent='讀取 data.json 失敗：'+e);
+fetch('rules.json?'+Date.now()).then(r=>r.json()).then(R=>{if(R&&R.screener&&R.screener.bw_mult)BWM=R.screener.bw_mult;if(R&&R.screener&&R.screener.modes){DEF=Object.assign({},R.screener.modes);cfg=Object.assign({},DEF,JSON.parse(localStorage.getItem('scfg')||'{}'))}}).catch(()=>{}).finally(()=>{cf();if(D)run()});fetch('data.json?'+Date.now()).then(r=>r.json()).then(j=>{D=j;$('#upd').textContent='更新 '+j.updated;run()}).catch(e=>$('#sum').textContent='讀取 data.json 失敗：'+e);
 </script></body></html>

@@ -213,7 +213,8 @@ def screen(da, inst, fund, sh):
     bw = [4 * statistics.pstdev(c[i - 19:i + 1]) / (sum(c[i - 19:i + 1]) / 20) for i in range(n - 120, n)]
     r = {"c1": ma(v, 5) < ma(v, 60) and sum(abs(c[-k] / o[-k] - 1) <= BODY_MAX for k in (1, 2, 3)) >= 2,
          "c2": any(abs(c[-1] / m - 1) <= 0.04 for m in (ma60, ma120)) or ((ma20 - 2 * sd) * 0.98 <= c[-1] <= ma20),
-         "c11": bw[-1] <= min(bw) * 1.05, "bw": round(bw[-1] * 100, 1)}
+         "c11": bw[-1] <= min(bw) * 1.05, "bw": round(bw[-1] * 100, 1),
+         "bwr": round(bw[-1] / min(bw), 3)}   # 頻寬比＝目前頻寬 ÷ 近 120 日最低；門檻在 rules.json 的 bw_mult
     mc = {}
     for x in da: mc[x[0][:7]] = x[4]
     mc = list(mc.values())

@@ -199,6 +199,23 @@ def build(R):
         if p:
             M.append(f"   停損 {f2(p['stop'])}（{pct(p['stop_pct'])}）｜T1 {f2(p['T1'])}｜風報比 {f2(p['rr1'])}" + (f" ⚠️低於 {rr}" if p["rr_warn"] else ""))
     M.append("")
+    # 差一步：只差 1 個必要條件，算出明天收盤要到哪裡
+    try:
+        import nearmiss
+        NM = nearmiss.build(D, R, rows)
+        with open(os.path.join(ROOT, "track", "nearmiss.json"), "w", encoding="utf-8") as f:
+            json.dump(NM, f, ensure_ascii=False)
+        if NM.get("items"):
+            M.append("【差一步】只差 1 個必要條件（看收盤價）：")
+            for x in NM["items"][:5]:
+                M.append(f"• {x['code']} {x['name']} 收 {f2(x['close'])}｜缺{x['miss']}｜{x['how']}")
+            M.append("")
+        elif NM.get("bw_closest"):
+            b = NM["bw_closest"][0]
+            M.append(f"【差一步】目前沒有。頻寬最接近的是 {b['code']} {b['name']}（半年低點的 {b['bwr']:.1f} 倍，要 ≤ {NM['bw_mult']}），大盤波動收斂後才會出現。")
+            M.append("")
+    except Exception as e:
+        print("差一步清單失敗：", e)
     if perf.get("days_logged"):
         h5 = (perf.get("horizons") or {}).get("5", {})
         M.append(f"成效紀錄已累積 {perf['days_logged']} 天" + (f"；選股 5 日後平均 {pct(h5.get('avg'))}、贏基準 {pct(h5.get('excess'))}（{h5['n']} 筆）" if h5.get("n") else "，5 日報酬還在累積"))

@@ -73,10 +73,10 @@ class MIS:
     def __init__(self):
         self.op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
         self.op.addheaders = list(UA.items())
-        try:
+        try:  # 先取得 cookie；首頁網址偶爾變動，失敗不影響報價
             self.op.open("https://mis.twse.com.tw/stock/index.jsp", timeout=15).read()
-        except Exception as e:
-            log("MIS 首頁連線失敗（之後再試）", e)
+        except Exception:
+            pass
 
     def quotes(self, keys):
         """keys: ['tse_2330.tw', 'otc_6510.tw']；回傳 {代號: (價格, 時間字串)}"""

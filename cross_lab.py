@@ -8,7 +8,7 @@ import json, time, datetime as dt
 from cross import yahoo, sma, weekly, trend_before, day, cfg, log, LOG
 
 FILTERS = ["基本（週K）", "+大盤", "+日K", "+大盤+日K", "+45MA方向", "+量1.5倍", "+KD未過熱", "+乖離≤3%",
-           "+強於大盤", "+非開盤第一根", "+大盤+日K+45MA", "+大盤+日K+KD", "+大盤+日K+強於大盤", "+大盤+日K+45MA+強於大盤"]
+           "+強於大盤", "+非開盤第一根", "+大盤+日K+45MA方向", "+大盤+日K+KD未過熱", "+大盤+日K+強於大盤", "+大盤+日K+45MA方向+強於大盤"]
 EXITS = ["抱1天", "抱2天", "抱3天", "停損3%+抱3天", "停損5%+抱5天", "停利5%停損3%(5天內)", "二日效率+移動停利5%", "反向交叉", "抱5天"]
 
 
@@ -182,6 +182,11 @@ def table(trades, title, lines):
         res[fn] = {"n": len(sub), "exits": row}
         lines.append(f"{fn}（n={len(sub)}）: " + " | ".join(f"{e}:{c}" for e, c in zip(EXITS, cells)))
     return res
+
+
+KEYS = {"大盤", "日K", "45MA方向", "量1.5倍", "KD未過熱", "乖離≤3%", "強於大盤", "非開盤第一根"}
+for _f in FILTERS[1:]:
+    assert set(_f.lstrip("+").split("+")) <= KEYS, _f
 
 
 def main():

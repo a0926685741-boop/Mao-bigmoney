@@ -1,8 +1,8 @@
 {
- "generated": "2026-12-01 13:12 UTC",
+ "generated": "2026-12-01 17:24 UTC",
  "days_logged": 3,
- "picks_logged": 30,
- "pool_rows": 227,
+ "picks_logged": 31,
+ "pool_rows": 229,
  "first_date": "2026-11-27",
  "min_samples": 20,
  "horizons": {
@@ -328,6 +328,6 @@
  "note": "選股結果＝通過全部必要條件的股票；條件分析用整個股票池。報酬以收盤價計、未扣手續費與稅、未還原權息；基準＝同一天股票池全部股票的平均報酬；樣本少於 min_samples 的結果只供參考。",
  "last_log": {
   "date": "2026-12-01",
-  "count": 74
+  "count": 76
  }
 }

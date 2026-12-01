@@ -3,7 +3,7 @@ name: breakout-lab
 on:
   workflow_dispatch:
 concurrency:
-  group: repo-write
+  group: lab
   cancel-in-progress: false
 permissions:
   contents: write

@@ -5,13 +5,13 @@
   "screener": {
     "_說明": "選股條件模式：must＝必要、bonus＝加分、off＝忽略。網頁選股頁會用這裡當預設值；雲端成效紀錄也照這裡算。",
     "modes": {
-      "c2": "must", "c11": "must", "c13": "must", "c3": "must",
+      "c2": "must", "c11": "bonus", "c13": "must", "c3": "must",
       "c1": "bonus", "c5": "bonus", "c12": "bonus",
       "d7": "bonus", "d14": "bonus", "d15": "bonus", "grp": "bonus",
       "hmm": "off", "dtx": "off"
     },
     "dtx_max_pct": 40,
-    "bw_mult": 1.05,
+    "bw_mult": 1.2,
     "_bw_mult說明": "頻寬條件：目前布林頻寬 ≤ 近 120 日最低 × bw_mult 才算命中。1.05 最嚴，1.2 較寬。回測結果在成效頁。",
     "log_top_n": 30
   },

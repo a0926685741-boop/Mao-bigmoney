@@ -180,6 +180,42 @@ def hold_check(code, h, p, E):
     return f"‼ {code} 二日效率：收盤前賣", head + f"\n{why}，準則：收盤前賣出", 5
 
 
+def load_pins():
+    """watch.txt 裡沒寫買進日的股票＝釘選觀察"""
+    try:
+        txt = urllib.request.urlopen(urllib.request.Request(RAW + "watch.txt?t=" + str(int(time.time())), headers=UA), timeout=30).read().decode("utf-8")
+    except Exception as e:
+        log("讀 watch.txt 失敗", e)
+        return []
+    pins = []
+    for l in txt.splitlines():
+        t = l.split("#")[0].split()
+        if t and not (len(t) > 1 and len(t[1]) == 10 and t[1][4] == "-"):
+            pins.append(t[0])
+    return pins
+
+
+def today_bars(sym, t):
+    """程式晚開時，從 Yahoo 補今天已收完的 30分K 收盤（K 棒時間是起始時間）"""
+    try:
+        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?interval=30m&range=1d"
+        r = json.loads(urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=20).read())["chart"]["result"][0]
+        out = []
+        for ts, c in zip(r.get("timestamp") or [], r["indicators"]["quote"][0]["close"]):
+            st = dt.datetime.fromtimestamp(ts, TZ)
+            if c is not None and st.date() == t.date() and st + dt.timedelta(minutes=30) <= t:
+                out.append(round(c, 2))
+        return out
+    except Exception as e:
+        log(sym, "補 K 棒失敗", e)
+        return None
+
+
+def flt_text(st, mkt):
+    l = {1: "多", -1: "空", 0: "盤整"}
+    return f"週K {l.get(st.get('wk'))}／日K {l.get(st.get('day'))}／大盤 {l.get(mkt)}"
+
+
 def run():
     global LOGF
     os.makedirs("live_log", exist_ok=True)
@@ -197,12 +233,26 @@ def run():
             st["side"] = side
             st["key"] = ("otc_" if st.get("sym", "").endswith(".TWO") else "tse_") + sid + ".tw"
             stocks[sid] = st
+    pins = []
+    for sid in load_pins():
+        st = cj["stocks"].get(sid)
+        if sid in stocks:
+            continue
+        if not st or len(st.get("closes", [])) < 46:
+            log(sid, "不在標的池，無法釘選觀察（需要有權證、均量 > 3000 張）")
+            continue
+        st["side"], st["pin"] = 0, True
+        st["key"] = ("otc_" if st.get("sym", "").endswith(".TWO") else "tse_") + sid + ".tw"
+        stocks[sid] = st
+        pins.append(sid)
     due = hold_due(cj, today)
     E = cj.get("eff", {})
     hold_done = False
     lbl = {1: "多", -1: "空", 0: "盤整"}
     nl, ns = sum(1 for s in stocks.values() if s["side"] == 1), sum(1 for s in stocks.values() if s["side"] == -1)
-    head = f"清單 {cj.get('updated')}｜大盤{lbl.get(mkt)}｜監控 {len(stocks)} 檔（等金叉 {nl}、等死叉 {ns}）"
+    head = f"清單 {cj.get('updated')}｜大盤{lbl.get(mkt)}｜監控 {nl + ns} 檔（等金叉 {nl}、等死叉 {ns}）"
+    if pins:
+        head += f"\n釘選觀察：{'、'.join(pins)}（金叉死叉、站回／跌破 12MA、45MA 都會通知）"
     log(head)
     near = cj.get("near") or []
     if near:
@@ -218,10 +268,24 @@ def run():
         push("Mao 盤中：今天不監控", head + "\n方向一致的股票為 0（例如大盤盤整），照規則今天不做；也沒有持股要檢查二日效率。", 2, ["zzz"])
         return
     push("Mao 盤中監控啟動", head, 2, ["robot"])
+    # 晚開：補今天已收完的 K 棒
+    t = now()
+    bi0 = sum(1 for h, m in BOUNDS if (t.hour, t.minute) >= (h, m) and not (h == 13 and m == 30 and t.minute < 33)) if t.hour >= 9 else 0
+    pre_done = set()
+    if bi0 > 0:
+        ok = 0
+        for sid, st in stocks.items():
+            tb = today_bars(st.get("sym", sid + ".TW"), t)
+            if tb is not None and len(tb) == bi0:
+                st["today"] = tb
+                ok += 1
+            time.sleep(0.3)
+        pre_done = set(range(1, bi0 + 1))
+        log(f"晚開：已補今天 {bi0} 根 K 棒（成功 {ok}/{len(stocks)} 檔）")
     mis = MIS()
     last = {}           # 最新價
     warned = set()      # (代號, 第幾根) 已預警
-    done = set()        # 已收完的 K 棒序號
+    done = set(pre_done)  # 已收完的 K 棒序號
     moved, seen = False, False
     first = {}
     while True:
@@ -271,6 +335,28 @@ def run():
                 c = c + [last[sid]]
                 f1, s1, sp = ma(c, 12), ma(c, 45), ma(c, 45, 1)
                 side = st["side"]
+                if side == 0:  # 釘選觀察：兩個方向都看，只提醒、不當進場訊號
+                    cp, cn = c[-2], c[-1]
+                    ev = []
+                    if f0 <= s0 and f1 > s1:
+                        ev.append(("金叉", 1, 4))
+                    if f0 >= s0 and f1 < s1:
+                        ev.append(("死叉", -1, 4))
+                    if cp <= f0 and cn > f1:
+                        ev.append(("站回 12MA", 1, 3))
+                    if cp >= f0 and cn < f1:
+                        ev.append(("跌破 12MA", -1, 3))
+                    if cp <= s0 and cn > s1:
+                        ev.append(("站回 45MA", 1, 3))
+                    if cp >= s0 and cn < s1:
+                        ev.append(("跌破 45MA", -1, 3))
+                    for what, sd, pr in ev:
+                        okf = side_ok(sd, st, cfg, mkt)
+                        push(f"👀 {sid} {st['name']} 30分K {what}（觀察）",
+                             f"{hh}:{mm:02d} 收 {round(cn, 2)}｜12MA {f1:.2f}｜45MA {s1:.2f}（{'上揚' if s1 > sp else '下彎'}）\n"
+                             f"{flt_text(st, mkt)}：{'方向一致' if okf else '方向濾網未一致，照規則不進場'}\n"
+                             f"偏{'多' if sd == 1 else '空'}可參考：\n{wtext(st, sd)}", pr, ["eyes"])
+                    continue
                 crossed = (f0 <= s0 and f1 > s1) if side == 1 else (f0 >= s0 and f1 < s1)
                 slope_ok = (s1 > sp) if side == 1 else (s1 < sp)
                 if crossed and side_ok(side, st, cfg, mkt, slope_ok):
@@ -288,8 +374,8 @@ def run():
             c = st["closes"] + st.get("today", [])
             f, s = ma(c, 12), ma(c, 45)
             side = st["side"]
-            if (side == 1 and f > s) or (side == -1 and f < s):
-                continue  # 已經在交叉的另一邊
+            if side == 0 or (side == 1 and f > s) or (side == -1 and f < s):
+                continue  # 釘選觀察不做預警；或已經在交叉的另一邊
             px = cross_price(c)
             if not px:
                 continue

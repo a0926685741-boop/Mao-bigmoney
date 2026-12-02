@@ -1,0 +1,17 @@
+name: stock-check
+# 查單一股票 30分K 均線＋即時價（手動執行，只印結果，不寫檔、不需要任何金鑰）
+on:
+  workflow_dispatch:
+    inputs:
+      sid:
+        description: "股票代號"
+        default: "2301"
+jobs:
+  c:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          SID: ${{ inputs.sid }}
+        run: python3 stock_check.py "$SID"

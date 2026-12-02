@@ -1,0 +1,26 @@
+name: intraday-lab
+# 盤中即時判斷大盤實驗（研究用，手動執行），結果在 intraday_lab.txt。不需要任何金鑰
+on:
+  workflow_dispatch:
+concurrency:
+  group: lab
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python3 intraday_lab.py
+      - run: |
+          git config user.name "bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add track/intraday_lab.json intraday_lab.txt
+          git diff --cached --quiet && exit 0
+          git commit -m "intraday lab"
+          for i in 1 2 3 4 5; do git pull --rebase origin main && git push && break; sleep $((RANDOM % 10 + 5)); done

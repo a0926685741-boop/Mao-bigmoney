@@ -233,18 +233,29 @@ def run():
             st["side"] = side
             st["key"] = ("otc_" if st.get("sym", "").endswith(".TWO") else "tse_") + sid + ".tw"
             stocks[sid] = st
-    pins = []
-    for sid in load_pins():
-        st = cj["stocks"].get(sid)
-        if sid in stocks:
-            continue
-        if not st or len(st.get("closes", [])) < 46:
-            log(sid, "不在標的池，無法釘選觀察（需要有權證、均量 > 3000 張）")
-            continue
-        st["side"], st["pin"] = 0, True
-        st["key"] = ("otc_" if st.get("sym", "").endswith(".TWO") else "tse_") + sid + ".tw"
-        stocks[sid] = st
-        pins.append(sid)
+    pins, skipped = [], set()
+
+    def add_pins(codes, fill_bi=0):
+        new = []
+        for sid in codes:
+            if sid in stocks or sid in skipped:
+                continue
+            st = cj["stocks"].get(sid)
+            if not st or len(st.get("closes", [])) < 46:
+                log(sid, "不在標的池，無法釘選觀察（需要有權證、均量 > 3000 張）")
+                skipped.add(sid)
+                continue
+            st["side"], st["pin"] = 0, True
+            st["key"] = ("otc_" if st.get("sym", "").endswith(".TWO") else "tse_") + sid + ".tw"
+            if fill_bi > 0:
+                tb = today_bars(st.get("sym", sid + ".TW"), now())
+                st["today"] = tb[:fill_bi] if tb is not None and len(tb) >= fill_bi else []
+            stocks[sid] = st
+            pins.append(sid)
+            new.append(sid)
+        return new
+
+    add_pins(load_pins())
     due = hold_due(cj, today)
     E = cj.get("eff", {})
     hold_done = False
@@ -265,9 +276,9 @@ def run():
     if due:
         head += f"\n今天 13:15 檢查二日效率：{'、'.join(due)}"
     if not stocks and not due:
-        push("Mao 盤中：今天不監控", head + "\n方向一致的股票為 0（例如大盤盤整），照規則今天不做；也沒有持股要檢查二日效率。", 2, ["zzz"])
-        return
-    push("Mao 盤中監控啟動", head, 2, ["robot"])
+        push("Mao 盤中：今天不監控", head + "\n方向一致的股票為 0（例如大盤盤整），照規則今天不做；也沒有持股要檢查二日效率。\n程式會待命到收盤：盤中把股票加進 watch.txt 釘選，5 分鐘內會自動開始盯。", 2, ["zzz"])
+    else:
+        push("Mao 盤中監控啟動", head, 2, ["robot"])
     # 晚開：補今天已收完的 K 棒
     t = now()
     bi0 = sum(1 for h, m in BOUNDS if (t.hour, t.minute) >= (h, m) and not (h == 13 and m == 30 and t.minute < 33)) if t.hour >= 9 else 0
@@ -288,14 +299,27 @@ def run():
     done = set(pre_done)  # 已收完的 K 棒序號
     moved, seen = False, False
     first = {}
+    last_pin_check = time.time()
     while True:
         t = now()
+        if time.time() - last_pin_check >= 300:
+            last_pin_check = time.time()
+            cur = load_pins()
+            if cur:
+                for sid in [x for x in pins if x not in cur]:
+                    stocks.pop(sid, None)
+                    pins.remove(sid)
+                    log(sid, "已從 watch.txt 移除，停止觀察")
+                bi_now = len(done)
+                new = add_pins(cur, bi_now)
+                if new:
+                    push("👀 新增釘選觀察", "、".join(f"{x} {stocks[x]['name']}" for x in new) + "\n每根 30分K 收盤判斷：金叉死叉、站回／跌破 12MA、45MA", 2, ["eyes"])
         if t.hour > 13 or (t.hour == 13 and t.minute >= 36):
             break
         if (t.hour, t.minute) < (9, 0):
             time.sleep(20)
             continue
-        q = mis.quotes([s["key"] for s in stocks.values()] + [h["key"] for h in due.values()])
+        q = mis.quotes([s["key"] for s in stocks.values()] + [h["key"] for h in due.values()] + ["tse_t00.tw"])
         # 0) 持股二日效率：13:15 檢查一次
         if due and not hold_done and (t.hour, t.minute) >= (13, 15):
             hold_done = True
@@ -392,7 +416,8 @@ def run():
                 push(f"⚠ {sid} {st['name']} 快{'金叉' if side == 1 else '死叉'}", msg + rtext(st, side), 4, ["warning"])
         time.sleep(POLL)
     log("收盤，結束")
-    push("Mao 盤中監控結束", f"今天監控 {len(stocks)} 檔，詳細紀錄在 live_log 資料夾。", 1, ["checkered_flag"])
+    if stocks or due:
+        push("Mao 盤中監控結束", f"今天監控 {len(stocks)} 檔，詳細紀錄在 live_log 資料夾。", 1, ["checkered_flag"])
 
 
 if __name__ == "__main__":

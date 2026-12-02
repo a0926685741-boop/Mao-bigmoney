@@ -463,6 +463,26 @@ def holdings(C, sym_cache):
     return R
 
 
+def watch_pins():
+    """watch.txt 裡沒寫買進日的股票（釘選觀察）"""
+    out = []
+    try:
+        for l in open("watch.txt", encoding="utf-8"):
+            t = l.split("#")[0].split()
+            if t and not (len(t) > 1 and len(t[1]) == 10 and t[1][4] == "-"):
+                out.append(t[0])
+    except Exception:
+        pass
+    return out
+
+
+def stock_name(sid):
+    try:
+        return json.load(open("data.json", encoding="utf-8"))["stocks"][sid]["name"]
+    except Exception:
+        return sid
+
+
 def sym_of(sid):
     for suf in (".TW", ".TWO"):
         d = yahoo(sid + suf, "1d", "1y")
@@ -526,6 +546,32 @@ def main():
         warn_hit += wh
         pool.append(sid)
     log("標的池（有權證、均量達標）", len(pool), "檔；耗時", round(time.time() - t0), "秒")
+    # 釘選觀察但不在標的池（例如沒有權證）：照樣算均線，給盤中程式盯
+    for sid in watch_pins():
+        if sid in out_stocks:
+            continue
+        try:
+            if sid in sym_cache:
+                sym = sym_cache[sid]
+                daily = yahoo(sym, "1d", "1y")
+            else:
+                sym, daily = sym_of(sid)
+            bars = yahoo(sym, "30m", "60d") if sym else []
+            if not sym or len(daily) < 30 or len(bars) < C["slow"] + 10:
+                log(sid, "釘選但抓不到資料")
+                continue
+            sym_cache[sid] = sym
+            wk = weekly(daily, C["week_ma"])
+            _, dnow = daily_trend(daily, C["day_ma"])
+            st = state_now(bars, wk, C, mnow, dnow)
+            av = sum(x[5] for x in daily[-C["avg_vol_days"]:]) / C["avg_vol_days"]
+            st.update({"name": stock_name(sid), "avg_vol": round(av / 1000), "calls": 0, "puts": 0, "sym": sym,
+                       "rank": ranks.get(sid), "closes": [round(b[4], 2) for b in bars[-60:]],
+                       "bar_day": day(bars[-1][0]).isoformat(), "wc": [], "wp": [], "pin_only": True})
+            out_stocks[sid] = st
+            log(sid, "釘選觀察（不在標的池）已加入")
+        except Exception as e:
+            log(sid, "釘選資料失敗", e)
 
     now = dt.datetime.now(TZ).strftime("%Y-%m-%d %H:%M")
     trc = {1: "多", -1: "空", 0: "盤整"}

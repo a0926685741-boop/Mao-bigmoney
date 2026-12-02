@@ -1,11 +1,17 @@
 name: live-check
-# 檢查盤中程式抓即時價（證交所 MIS）是否正常：手動執行，只印結果，不寫檔、不需要任何金鑰
+# 查即時價（證交所 MIS）：手動執行，可輸入代號（例 tse_2301.tw,otc_3211.tw），只印結果，不寫檔、不需要任何金鑰
 on:
   workflow_dispatch:
+    inputs:
+      keys:
+        description: "MIS 代號，逗號分隔"
+        default: "tse_2330.tw,otc_3211.tw"
 jobs:
   c:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - run: python3 -c "import live; m=live.MIS(); q=m.quotes(['tse_2330.tw','tse_2317.tw','otc_6510.tw','otc_3211.tw']); print('RESULT', q)"
+      - env:
+          KEYS: ${{ inputs.keys }}
+        run: python3 -c "import os,live; m=live.MIS(); print('RESULT', m.quotes(os.environ['KEYS'].split(',')))"

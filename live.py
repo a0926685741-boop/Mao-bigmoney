@@ -13,7 +13,7 @@
 推播：
   ‼ 確認（30分K 收盤真的交叉）＝最高優先；⚠ 預警（盤中價已逼近／越過交叉價）＝高優先；系統訊息＝低優先
   手機 ntfy App 可以對不同優先等級設定不同鈴聲。"""
-import os, sys, json, time, datetime as dt, urllib.request, urllib.parse, http.cookiejar
+import os, sys, json, time, ssl, datetime as dt, urllib.request, urllib.parse, http.cookiejar
 
 RAW = "https://raw.githubusercontent.com/a0926685741-boop/Mao-bigmoney/main/"
 NTFY = os.environ.get("NTFY_SERVER", "https://ntfy.sh").rstrip("/")
@@ -89,7 +89,13 @@ class MIS:
     last_err = ""
 
     def __init__(self):
-        self.op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        # 使用者 12/03 同意：Python 3.13 起預設的「憑證格式嚴格檢查」會擋掉證交所（憑證缺 Subject Key Identifier 欄位）。
+        # 只關掉這一項格式檢查；憑證鏈、有效期限、網域名稱照常驗證。
+        ctx = ssl.create_default_context()
+        if hasattr(ssl, "VERIFY_X509_STRICT"):
+            ctx.verify_flags &= ~ssl.VERIFY_X509_STRICT
+        self.op = urllib.request.build_opener(urllib.request.HTTPSHandler(context=ctx),
+                                              urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
         self.op.addheaders = list(UA.items())
         try:  # 先取得 cookie；首頁網址偶爾變動，失敗不影響報價
             self.op.open("https://mis.twse.com.tw/stock/index.jsp", timeout=15).read()
@@ -130,6 +136,46 @@ class MIS:
                 if p:
                     out[r.get("c")] = (p, r.get("t", ""))
             time.sleep(1.5)
+        miss = [k for k in keys if k.split("_", 1)[1].split(".")[0] not in out]
+        if miss:
+            out.update(self.yahoo(miss))
+        return out
+
+    # ---------- 備援：證交所抓不到時改用 Yahoo（可能晚幾分鐘） ----------
+    ycache = {}
+    ylag_log = 0
+
+    def yahoo(self, keys):
+        out, lags = {}, []
+        for k in keys:
+            ex, rest = k.split("_", 1)
+            code = rest.split(".")[0]
+            sym = "%5ETWII" if code == "t00" else code + (".TW" if ex == "tse" else ".TWO")
+            hit = self.ycache.get(sym)
+            if hit and time.time() - hit[0] < 60:      # 同一檔 60 秒內不重抓，避免被 Yahoo 擋
+                out[code] = hit[1]
+                continue
+            try:
+                u = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?interval=1m&range=1d"
+                m = json.loads(urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=15).read())["chart"]["result"][0]["meta"]
+                p, ts = m.get("regularMarketPrice"), m.get("regularMarketTime")
+                if p and ts:
+                    t = dt.datetime.fromtimestamp(ts, TZ)
+                    if t.date() == now().date():
+                        v = (float(p), t.strftime("%H:%M:%S"))
+                        self.ycache[sym] = (time.time(), v)
+                        out[code] = v
+                        lags.append((now() - t).total_seconds() / 60)
+            except Exception as e:
+                log("Yahoo 備援也失敗", sym, type(e).__name__)
+            time.sleep(0.3)
+        if out and time.time() - self.ylag_log > 600:
+            self.ylag_log = time.time()
+            lag = f"，報價約晚 {sorted(lags)[len(lags) // 2]:.0f} 分鐘" if lags else ""
+            log(f"⚠ 證交所即時價抓不到，{len(out)} 檔改用 Yahoo 備援{lag}")
+            if not getattr(MIS, "ypushed", False):
+                MIS.ypushed = True
+                push("Mao 盤中：改用 Yahoo 備援報價", f"證交所即時價抓不到，已自動改用 Yahoo{lag}。\n監控照常進行；交叉判斷可能晚幾分鐘。", 2, ["arrows_counterclockwise"])
         return out
 
 

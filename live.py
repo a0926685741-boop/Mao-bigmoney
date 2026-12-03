@@ -220,6 +220,82 @@ def flt_text(st, mkt):
     return f"週K {l.get(st.get('wk'))}／日K {l.get(st.get('day'))}／大盤 {l.get(mkt)}"
 
 
+class MarketWatch:
+    """大盤轉折（防守用）：盤中第一時間提醒。持股方向跟轉折相反＝最高優先。每種事件一天只通知一次。"""
+    L = {1: "多", -1: "空", 0: "盤整"}
+
+    def __init__(self, cj, today):
+        ix = cj.get("idx") or {}
+        self.ok = bool(ix.get("closes")) and len(ix["closes"]) >= 21 and ix["dates"][-1] < today.isoformat()
+        self.closes = ix.get("closes") or []
+        self.m30 = ix.get("m30") or []
+        self.base = ix.get("state", cj.get("mkt", 0))
+        self.today = []
+        self.sent = set()
+        try:
+            R = json.loads(urllib.request.urlopen(urllib.request.Request(RAW + "rules.json?t=" + str(int(time.time())), headers=UA), timeout=20).read()).get("market_turn", {})
+        except Exception:
+            R = {}
+        self.pcts = R.get("intraday_pct", [1.5, 2.5])
+        self.hold = []
+        for code, h in (cj.get("hold") or {}).items():
+            self.hold.append((code, h.get("side", 1)))
+
+    def state(self, p):
+        c = self.closes
+        ma = (sum(c[-19:]) + p) / 20
+        ma_prev = sum(c[-20:]) / 20
+        st = 1 if (p > ma and ma > ma_prev) else -1 if (p < ma and ma < ma_prev) else 0
+        return st, ma, ma_prev
+
+    def alert(self, key, d, what, p):
+        if key in self.sent:
+            return
+        self.sent.add(key)
+        prev = self.closes[-1]
+        st, ma, _ = self.state(p)
+        against = [f"{c}（{'認購' if sd == 1 else '認售'}）" for c, sd in self.hold if sd != d]
+        msg = f"加權 {p:,.2f}（{(p / prev - 1) * 100:+.2f}%）｜月線 {ma:,.0f}｜盤中狀態 {self.L[self.base]}→{self.L[st]}（未確認，收盤才算）\n{what}"
+        if against:
+            msg += f"\n⚠ 跟你持股方向相反：{'、'.join(against)}\n防守選項：先減碼一半，或全部出場，把損失降到最低。"
+            push(f"‼ 大盤{'轉弱' if d < 0 else '轉強'}：持股方向相反，先防守", msg, 5, ["rotating_light"])
+        else:
+            if not self.hold:
+                msg += "\n目前沒有持股；先別進場跟大盤反方向的部位。"
+            push(f"⚠ 大盤{'轉弱' if d < 0 else '轉強'}（盤中）", msg, 4, ["chart_with_downwards_trend" if d < 0 else "chart_with_upwards_trend"])
+
+    def check(self, p):
+        if not self.ok or not p:
+            return
+        prev = self.closes[-1]
+        st, ma, ma_prev = self.state(p)
+        if prev >= ma_prev and p < ma:
+            self.alert("ma_dn", -1, f"跌破月線（20日線 {ma:,.0f}）", p)
+        if prev <= ma_prev and p > ma:
+            self.alert("ma_up", 1, f"站上月線（20日線 {ma:,.0f}）", p)
+        if st != self.base:
+            self.alert(f"st{st}", 1 if st > self.base else -1, f"盤中大盤狀態 {self.L[self.base]} → {self.L[st]}", p)
+        chg = (p / prev - 1) * 100
+        for x in self.pcts:
+            if chg <= -x:
+                self.alert(f"dn{x}", -1, f"盤中急殺 {chg:+.2f}%（超過 -{x}%）", p)
+            if chg >= x:
+                self.alert(f"up{x}", 1, f"盤中急拉 {chg:+.2f}%（超過 +{x}%）", p)
+
+    def on_bar(self, p, hhmm):
+        """30分K 收盤：加權 12/45 交叉"""
+        if not self.ok or not p or len(self.m30) < 46:
+            return
+        c0 = self.m30 + self.today
+        self.today.append(p)
+        c1 = c0 + [p]
+        f0, s0, f1, s1 = ma(c0, 12), ma(c0, 45), ma(c1, 12), ma(c1, 45)
+        if f0 >= s0 and f1 < s1:
+            self.alert("x_dn", -1, f"{hhmm} 加權指數 30分K 12MA 跌破 45MA（死叉）", p)
+        if f0 <= s0 and f1 > s1:
+            self.alert("x_up", 1, f"{hhmm} 加權指數 30分K 12MA 站上 45MA（金叉）", p)
+
+
 def run():
     global LOGF
     os.makedirs("live_log", exist_ok=True)
@@ -262,6 +338,9 @@ def run():
     add_pins(load_pins())
     due = hold_due(cj, today)
     E = cj.get("eff", {})
+    mw = MarketWatch(cj, today)
+    if not mw.ok:
+        log("加權指數資料不足或過期，大盤轉折盤中監控停用（收盤後雲端仍會判斷）")
     hold_done = False
     lbl = {1: "多", -1: "空", 0: "盤整"}
     nl, ns = sum(1 for s in stocks.values() if s["side"] == 1), sum(1 for s in stocks.values() if s["side"] == -1)
@@ -280,7 +359,7 @@ def run():
     if due:
         head += f"\n今天 13:15 檢查二日效率：{'、'.join(due)}"
     if not stocks and not due:
-        push("Mao 盤中：今天不監控", head + "\n方向一致的股票為 0（例如大盤盤整），照規則今天不做；也沒有持股要檢查二日效率。\n程式會待命到收盤：盤中把股票加進 watch.txt 釘選，5 分鐘內會自動開始盯。", 2, ["zzz"])
+        push("Mao 盤中：今天不監控", head + "\n方向一致的股票為 0（例如大盤盤整），照規則今天不做；也沒有持股要檢查二日效率。\n程式會待命到收盤：大盤轉折照常監控；盤中把股票加進 watch.txt 釘選，5 分鐘內會自動開始盯。", 2, ["zzz"])
     else:
         push("Mao 盤中監控啟動", head, 2, ["robot"])
     # 晚開：補今天已收完的 K 棒
@@ -324,6 +403,8 @@ def run():
             time.sleep(20)
             continue
         q = mis.quotes([s["key"] for s in stocks.values()] + [h["key"] for h in due.values()] + ["tse_t00.tw"])
+        if "t00" in q:
+            mw.check(q["t00"][0])
         # 0) 持股二日效率：13:15 檢查一次
         if due and not hold_done and (t.hour, t.minute) >= (13, 15):
             hold_done = True
@@ -353,6 +434,8 @@ def run():
         if bi > 0 and bi not in done:
             done.add(bi)
             hh, mm = BOUNDS[bi - 1]
+            if "t00" in q:
+                mw.on_bar(q["t00"][0], f"{hh}:{mm:02d}")
             for sid, st in stocks.items():
                 if sid not in last:
                     continue

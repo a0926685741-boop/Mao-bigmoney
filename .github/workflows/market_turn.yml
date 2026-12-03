@@ -1,0 +1,31 @@
+name: market-turn
+# 大盤轉折通知（防守用）：收盤後雲端判斷，推播到手機 ntfy。推播主題放在 GitHub Secrets 的 NTFY_TOPIC，不寫在程式裡
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '38 5 * * 1-5'   # 台灣時間 13:38
+    - cron: '7 6 * * 1-5'    # 台灣時間 14:07（備援；同一天只會推一次）
+concurrency:
+  group: market-turn
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  m:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: python3 market_turn.py
+      - run: |
+          git config user.name "bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add track/market_turn.json 2>/dev/null || true
+          git diff --cached --quiet && exit 0
+          git commit -m "market turn"
+          for i in 1 2 3 4 5; do git pull --rebase origin main && git push && break; sleep $((RANDOM % 10 + 5)); done

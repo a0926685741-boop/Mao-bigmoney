@@ -597,7 +597,15 @@ def main():
     except Exception as e:
         log("持股資料失敗", e)
         hold = {}
-    cj = {"updated": now, "mkt": mnow, "rank_day": rank_day, "hold": hold, "health": health(all_rows, C),
+    # 加權指數：給盤中程式判斷大盤轉折（月線、即時狀態、30分K 交叉）
+    idx = {}
+    try:
+        i30 = yahoo("%5ETWII", "30m", "60d")
+        idx = {"dates": [day(x[0]).isoformat() for x in mdaily[-30:]], "closes": [round(x[4], 2) for x in mdaily[-30:]],
+               "m30": [round(b[4], 2) for b in i30[-60:]], "m30_day": day(i30[-1][0]).isoformat() if i30 else None, "state": mnow}
+    except Exception as e:
+        log("加權指數資料失敗", e)
+    cj = {"updated": now, "mkt": mnow, "rank_day": rank_day, "hold": hold, "health": health(all_rows, C), "idx": idx,
           "eff": {k: v for k, v in json.load(open("rules.json", encoding="utf-8")).get("efficiency", {}).items() if not k.startswith("_")},
           "cfg": {k: C[k] for k in ("fast", "slow", "min_avg_vol", "week_ma", "warn_gap_pct", "filter_market", "filter_daily",
                                     "filter_slope_call", "filter_slope_put", "hold_days_call", "hold_days_put")},

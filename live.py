@@ -70,6 +70,8 @@ def cross_price(c, f=12, s=45):
 
 # ---------- 即時價（MIS） ----------
 class MIS:
+    last_err = ""
+
     def __init__(self):
         self.op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
         self.op.addheaders = list(UA.items())
@@ -87,8 +89,10 @@ class MIS:
                    + "&json=1&delay=0&_=" + str(int(time.time() * 1000)))
             try:
                 j = json.loads(self.op.open(url, timeout=15).read().decode("utf-8"))
+                self.last_err = ""
             except Exception as e:
-                log("MIS 讀取失敗", e)
+                self.last_err = f"{type(e).__name__}: {e}"[:200]
+                log("MIS 讀取失敗", self.last_err)
                 continue
             for r in j.get("msgArray", []):
                 p = None
@@ -297,7 +301,7 @@ def run():
     last = {}           # 最新價
     warned = set()      # (代號, 第幾根) 已預警
     done = set(pre_done)  # 已收完的 K 棒序號
-    moved, seen = False, False
+    seen_ok, warned_nodata = False, False
     first = {}
     last_pin_check = time.time()
     while True:
@@ -335,11 +339,14 @@ def run():
                 first.setdefault(sid, p)
                 if p != first[sid]:
                     moved = True
-        if q:
-            seen = True
-        if not seen and t.hour == 9 and t.minute >= 15:
-            push("Mao 盤中", "09:15 還抓不到任何即時價（休市或 MIS 無法連線），程式結束。", 2, ["warning"])
-            return
+        if q and not seen_ok:
+            if warned_nodata:
+                push("Mao 盤中：即時價已恢復", f"{t.strftime('%H:%M')} 恢復抓到報價，繼續監控", 3, ["white_check_mark"])
+            seen_ok = True
+        if not q and not warned_nodata and (t.hour, t.minute) >= (9, 15):
+            warned_nodata = True
+            seen_ok = False
+            push("⚠ Mao 盤中：抓不到即時價", f"{t.strftime('%H:%M')} 還抓不到報價（休市，或連不上證交所 MIS），程式會持續重試，恢復時再通知。\n錯誤：{mis.last_err or '無回傳資料'}", 4, ["warning"])
         # 哪一根 K 棒正在進行：bi＝已收完的根數
         bi = sum(1 for h, m in BOUNDS if (t.hour, t.minute) >= (h, m) and not (h == 13 and m == 30 and t.minute < 33))
         # 1) K 棒收盤 → 確認交叉
@@ -421,7 +428,13 @@ def run():
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] == "test":
+    if len(sys.argv) > 1 and sys.argv[1] == "check":
+        m = MIS()
+        q = m.quotes(["tse_2330.tw", "tse_t00.tw"])
+        print("報價結果：", q or "（沒有）")
+        print("錯誤訊息：", m.last_err or "（無）")
+        print("NTFY_TOPIC 已設定" if TOPIC else "NTFY_TOPIC 沒有設定")
+    elif len(sys.argv) > 1 and sys.argv[1] == "test":
         if not TOPIC:
             print("還沒設定 NTFY_TOPIC。請先依說明用 setx 設定，然後重新開一個命令視窗再試。")
             sys.exit(1)

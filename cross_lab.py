@@ -176,7 +176,7 @@ def scan(bars, daily, wk, mkt_ctx, C, side_want):
         for nm, k in entries.items():
             r = simulate(bars, k, sd, dates, dclose, didx, nxt)
             if r:
-                trades.append({"d": d.isoformat(), "cond": cond, "r": r, "entry": nm})
+                trades.append({"d": d.isoformat(), "cond": cond, "r": r, "entry": nm, "px": bars[k][4]})
     return trades
 
 

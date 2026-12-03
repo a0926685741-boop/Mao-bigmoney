@@ -41,16 +41,32 @@ def log(*a):
 def push(title, msg, prio=3, tags=None):
     if not TOPIC:
         log("（沒有設定 NTFY_TOPIC，只顯示在畫面）", title, msg)
-        return
+        return False
     body = json.dumps({"topic": TOPIC, "title": title, "message": msg, "priority": prio, "tags": tags or []}).encode()
     for k in range(3):
         try:
             urllib.request.urlopen(urllib.request.Request(NTFY, data=body, headers={"Content-Type": "application/json"}), timeout=15).read()
             log("推播", title)
-            return
+            return True
         except Exception as e:
             log("推播失敗，重試", e)
             time.sleep(3)
+    return False
+
+
+def pushed_today(tag):
+    """到 ntfy 查今天是否已經有人（電腦或雲端）送過帶這個標籤的通知，避免重複"""
+    if not TOPIC:
+        return False
+    start = int(dt.datetime.combine(now().date(), dt.time(8, 0), TZ).timestamp())
+    try:
+        u = f"{NTFY}/{urllib.parse.quote(TOPIC)}/json?poll=1&since={start}"
+        for line in urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=15).read().decode().splitlines():
+            if line.strip() and tag in (json.loads(line).get("tags") or []):
+                return True
+    except Exception as e:
+        log("查 ntfy 紀錄失敗（照常推播）", e)
+    return False
 
 
 # ---------- 均線 ----------
@@ -508,6 +524,25 @@ def run():
     log("收盤，結束")
     if stocks or due:
         push("Mao 盤中監控結束", f"今天監控 {len(stocks)} 檔，詳細紀錄在 live_log 資料夾。", 1, ["checkered_flag"])
+    close_turn()
+
+
+def close_turn():
+    """收盤後馬上在電腦上跑「大盤收盤轉折」通知（雲端排程常延遲 1～2 小時，只當備援）。
+    需要的程式從 GitHub 公開網址下載到同一個資料夾，不含任何金鑰。"""
+    import subprocess
+    here = os.path.dirname(os.path.abspath(__file__))
+    try:
+        for f in ("cross.py", "market_turn.py", "rules.json", "watch.txt"):
+            data = urllib.request.urlopen(urllib.request.Request(RAW + f, headers=UA), timeout=30).read()
+            open(os.path.join(here, f), "wb").write(data)
+        log("執行大盤收盤轉折檢查")
+        r = subprocess.run([sys.executable, os.path.join(here, "market_turn.py")], cwd=here,
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+        for l in (r.stdout + r.stderr).strip().splitlines()[-12:]:
+            log("  ", l)
+    except Exception as e:
+        log("大盤收盤轉折檢查失敗（雲端排程會補送）", e)
 
 
 if __name__ == "__main__":
@@ -517,6 +552,8 @@ if __name__ == "__main__":
         print("報價結果：", q or "（沒有）")
         print("錯誤訊息：", m.last_err or "（無）")
         print("NTFY_TOPIC 已設定" if TOPIC else "NTFY_TOPIC 沒有設定")
+    elif len(sys.argv) > 1 and sys.argv[1] == "close":
+        close_turn()
     elif len(sys.argv) > 1 and sys.argv[1] == "test":
         if not TOPIC:
             print("還沒設定 NTFY_TOPIC。請先依說明用 setx 設定，然後重新開一個命令視窗再試。")

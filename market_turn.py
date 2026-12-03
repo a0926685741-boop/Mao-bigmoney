@@ -7,7 +7,9 @@
   - 加權指數 30分K 12MA／45MA 當天出現死叉／金叉
   - 週五：週K 狀態改變
   對照 watch.txt 的持股方向：轉向跟持股相反＝最高優先（建議全部出場，至少減一半）；其他＝高優先；沒事件＝靜音的每日狀態。
-推播主題從環境變數 NTFY_TOPIC 讀取（GitHub Secrets），不寫在程式裡。同一天只推一次（track/market_turn.json 記錄）。"""
+推播主題從環境變數 NTFY_TOPIC 讀取（電腦用 setx、雲端用 GitHub Secrets），不寫在程式裡。
+主力在你的電腦：run_live.bat 收盤後（約 13:36）直接執行，最快送出；雲端排程只當備援（GitHub 排程常延遲 1～2 小時）。
+同一天只推一次：送出前先到 ntfy 查今天有沒有帶 market_close 標籤的通知，電腦和雲端不會重複。"""
 import json, os, sys, datetime as dt
 from cross import yahoo, sma, daily_trend, weekly, day, cfg, log
 import live
@@ -137,15 +139,20 @@ def main():
     if st.get("pushed") == today and "--force" not in sys.argv:
         log("今天已推播過")
         return
-    q = live.MIS().quotes(["tse_t00.tw"])
-    if "t00" not in q:
-        log("抓不到加權指數即時資料，可能休市")
-        return
-    close, tstamp = q["t00"]
     if now.hour < 13 or (now.hour == 13 and now.minute < 31):
         log("還沒收盤")
         return
     daily = yahoo("%5ETWII", "1d", "6mo")
+    q = live.MIS().quotes(["tse_t00.tw"])
+    if "t00" in q:
+        close = q["t00"][0]
+    else:
+        tb = [x for x in daily if day(x[0]).isoformat() == today]
+        if not tb:
+            log("證交所和 Yahoo 都沒有今天的加權指數，可能休市")
+            return
+        close = tb[-1][4]
+        log("證交所即時資料抓不到，改用 Yahoo 收盤", close)
     hist = [(day(x[0]).isoformat(), x[4]) for x in daily if day(x[0]).isoformat() < today]
     if not hist or hist[-1][0] >= today:
         log("日K 資料異常")
@@ -156,7 +163,14 @@ def main():
     title, msg, prio = compose(ev, s_now, s_prev, ma, close, chg, hold, wk_txt)
     log(title)
     log(msg)
-    live.push(title, msg, prio, ["chart_with_downwards_trend" if "弱" in title else "chart_with_upwards_trend" if "強" in title else "bar_chart"])
+    if live.pushed_today("market_close"):
+        log("今天電腦或雲端已經送過收盤大盤通知，不重複")
+        ok = True
+    else:
+        ok = live.push(title, msg, prio, ["chart_with_downwards_trend" if "弱" in title else "chart_with_upwards_trend" if "強" in title else "bar_chart", "market_close"])
+    if not ok:
+        log("⚠ 推播沒有送出（多半是沒設定 NTFY_TOPIC）；不記錄為已推播，下次執行會再試")
+        return
     st.update({"pushed": today, "state": s_now, "close": close, "events": [t for _, t in ev], "title": title})
     os.makedirs("track", exist_ok=True)
     json.dump(st, open(state_p, "w", encoding="utf-8"), ensure_ascii=False, indent=1)

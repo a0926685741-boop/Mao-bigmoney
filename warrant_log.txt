@@ -1,49 +1,5 @@
-TWSE 20261202 0999 FAIL Remote end closed connection without response
-TWSE 20261202 0999P FAIL Remote end closed connection without response
-TWSE 20261201 0999 FAIL Remote end closed connection without response
-TWSE 20261201 0999P FAIL Remote end closed connection without response
-TWSE 20261130 0999 FAIL Remote end closed connection without response
-TWSE 20261130 0999P FAIL Remote end closed connection without response
-TWSE 20261127 0999 FAIL Remote end closed connection without response
-TWSE 20261127 0999P FAIL Remote end closed connection without response
-TWSE 20261126 0999 FAIL Remote end closed connection without response
-TWSE 20261126 0999P FAIL Remote end closed connection without response
-TWSE 20261125 0999 FAIL Remote end closed connection without response
-TWSE 20261125 0999P FAIL Remote end closed connection without response
-TWSE 20261124 0999 FAIL Remote end closed connection without response
-TWSE 20261124 0999P FAIL Remote end closed connection without response
-TWSE 20261123 0999 FAIL Remote end closed connection without response
-TWSE 20261123 0999P FAIL Remote end closed connection without response
-TWSE 20261120 0999 FAIL Remote end closed connection without response
-TWSE 20261120 0999P FAIL Remote end closed connection without response
-TWSE 20261119 0999 FAIL Remote end closed connection without response
-TWSE 20261119 0999P FAIL Remote end closed connection without response
-TWSE 20261118 0999 FAIL Remote end closed connection without response
-TWSE 20261118 0999P FAIL Remote end closed connection without response
-TWSE 20261117 0999 FAIL Remote end closed connection without response
-TWSE 20261117 0999P FAIL Remote end closed connection without response
-TWSE 20261116 0999 FAIL Remote end closed connection without response
-TWSE 20261116 0999P FAIL Remote end closed connection without response
-TWSE 20261113 0999 FAIL Remote end closed connection without response
-TWSE 20261113 0999P FAIL <urlopen error [Errno -5] No address associated with hostname>
-TWSE 20261112 0999 C 38253
-TWSE 20261112 0999P P 2386
-TWSE 20261029 0999 C 36193
-TWSE 20261029 0999P P 2363
-TWSE 20261028 0999 C 35839
-TWSE 20261028 0999P P 2348
-TWSE 20261027 0999 C 36047
-TWSE 20261027 0999P P 2369
-TWSE 20261026 0999P FAIL HTTP Error 307: Temporary Redirect
-TWSE 20261023 0999 FAIL HTTP Error 307: Temporary Redirect
-TWSE 20261022 0999 FAIL HTTP Error 307: Temporary Redirect
-TWSE 20261022 0999P FAIL HTTP Error 307: Temporary Redirect
-TWSE 20261021 0999 FAIL HTTP Error 307: Temporary Redirect
-TWSE 20261021 0999P FAIL HTTP Error 307: Temporary Redirect
-TWSE 20261020 0999 FAIL HTTP Error 307: Temporary Redirect
-TWSE 20261020 0999P FAIL HTTP Error 307: Temporary Redirect
-TWSE 20261019 0999 FAIL HTTP Error 307: Temporary Redirect
-TWSE 20261019 0999P FAIL HTTP Error 307: Temporary Redirect
-TWSE built 22932
-TPEX built 2723
-done warrants 5884 underlyings 641 hist tw days 25 ot days 9
+TWSE 20261203 0999 C 38910
+TWSE 20261203 0999P P 2325
+TWSE built 20656
+TPEX built 3013
+done warrants 5507 underlyings 640 hist tw days 25 ot days 10

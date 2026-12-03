@@ -3,7 +3,5 @@
 ## 外資期貨
 ## 匯率
 ## 大盤融資
-## 釘選股 00631L
+## 釘選股 00631L,2301,6672
 ## 新聞
-   翻譯失敗 HTTP Error 429: Too Many Requests
-   翻譯失敗 HTTP Error 429: Too Many Requests

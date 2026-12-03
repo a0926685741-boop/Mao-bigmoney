@@ -355,6 +355,32 @@ def health(rows, C):
     return f"策略近 {days} 天（方向一致、抱 5 天）：" + "｜".join(parts) + ("\n" + "\n".join(warn) if warn else "")
 
 
+def chip5(sid, n=5):
+    """個股近 n 日外資、投信買賣超（張），只當參考"""
+    import glob
+    days = {}
+    for f in sorted(glob.glob(os.path.join("track", "inst", "20??-??.json")))[-2:]:
+        try:
+            days.update(json.load(open(f, encoding="utf-8")))
+        except Exception:
+            pass
+    ks = sorted(days)[-n:]
+    if len(ks) < n:
+        return ""
+    v = [days[k]["s"].get(sid) for k in ks]
+    if any(x is None for x in v):
+        return ""
+    fo, tr = sum(x[0] for x in v), sum(x[1] for x in v)
+    return f"｜籌碼參考：外資{n}日{fo:+,.0f}張、投信{tr:+,.0f}張"
+
+
+def fut_note():
+    try:
+        return json.load(open(os.path.join("track", "inst", "fut.json"), encoding="utf-8")).get("note", "")
+    except Exception:
+        return ""
+
+
 def notify_section(cj, C):
     """寫給盤後通知的一段文字（隔天的盤前清單）"""
     trc = {1: "多", -1: "空", 0: "盤整"}
@@ -365,17 +391,20 @@ def notify_section(cj, C):
     sig = [(k, v) for k, v in cj["stocks"].items() if v.get("signal") in ("金叉", "死叉") and v.get("aligned")]
     for k, v in sig[:6]:
         ws = v.get("wc" if v["signal"] == "金叉" else "wp") or []
-        L.append(f"• 今天{v['signal']} {k} {v['name']} 收 {v['last']}" + (f"｜權證 {ws[0][0]} {ws[0][1]}（{ws[0][2]}天、槓桿{ws[0][4]}）" if ws else ""))
+        L.append(f"• 今天{v['signal']} {k} {v['name']} 收 {v['last']}" + (f"｜權證 {ws[0][0]} {ws[0][1]}（{ws[0][2]}天、槓桿{ws[0][4]}）" if ws else "") + chip5(k))
     if cj["near"]:
         L.append("明天注意（方向都一致，30分K 收在交叉價以上／以下就交叉）：")
         for sid, nm, kind, last, px, gap in cj["near"][:8]:
             r = (cj["stocks"].get(sid, {}).get("rank") or {}).get("c" if kind == "金叉" else "p")
             rk = f"｜{'認購' if kind == '金叉' else '認售'}成交第{r[0]}名{'（' + str(r[2]) + '倍）' if r[2] else ''}" if r else ""
-            L.append(f"• {sid} {nm} 快{kind}：收 {last} → 交叉價 {px}（{gap:+.1f}%）{rk}")
+            L.append(f"• {sid} {nm} 快{kind}：收 {last} → 交叉價 {px}（{gap:+.1f}%）{rk}{chip5(sid)}")
     elif not sig:
         L.append("目前沒有方向一致、接近交叉的股票。")
     if cj.get("health"):
         L.append(cj["health"])
+    if fut_note():
+        L.append(fut_note())
+    L.append("籌碼（外資／投信、期貨）一年回測前後半年不一致：只當參考，不擋進場；大盤轉折防守照規則。")
     L.append(f"建議：認購抱 {C['hold_days_call']} 天、認售抱 {C['hold_days_put']} 天左右，不設 3% 停損，二日效率準則照用。")
     return L
 

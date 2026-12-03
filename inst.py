@@ -200,6 +200,59 @@ def run(days, force=False):
     print("新增", got, "天")
 
 
+FUT_LO = -3800   # 一年回測：5日淨空單變化最低三分之一的門檻（約 -3,794 口）
+FUT_HI = 800     # 最高三分之一（約 +837 口）
+
+
+def twii_closes():
+    import urllib.request
+    u = "https://query1.finance.yahoo.com/v8/finance/chart/%5ETWII?interval=1d&range=1mo"
+    j = json.loads(urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=20).read())
+    r = j["chart"]["result"][0]
+    out = {}
+    for t, c in zip(r["timestamp"], r["indicators"]["quote"][0]["close"]):
+        if c:
+            out[dt.datetime.fromtimestamp(t, dt.timezone(dt.timedelta(hours=8))).date().isoformat()] = c
+    return out
+
+
+def fut_update():
+    """外資台指期淨未平倉 → track/inst/fut.json，附一行盤前提醒（只供參考）"""
+    p = os.path.join("track", "inst", "fut.json")
+    old = {}
+    if os.path.exists(p):
+        old = json.load(open(p, encoding="utf-8")).get("data", {})
+    today = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date()
+    old.update(taifex_foreign(today - dt.timedelta(days=20), today))
+    ks = sorted(old)[-60:]
+    data = {k: old[k] for k in ks}
+    res = {"data": data}
+    if len(ks) >= 6:
+        k = ks[-1]
+        d1, d5 = data[k] - data[ks[-2]], data[k] - data[ks[-6]]
+        past5 = None
+        try:
+            ic = twii_closes()
+            ik = sorted(x for x in ic if x <= k)
+            if len(ik) >= 6:
+                past5 = (ic[ik[-1]] / ic[ik[-6]] - 1) * 100
+        except Exception as e:
+            print("加權指數抓不到", e)
+        line = f"外資台指期淨未平倉 {data[k]:+,.0f} 口（{k}｜1日 {d1:+,.0f}、5日 {d5:+,.0f}）"
+        if d5 <= FUT_LO and past5 is not None and past5 > 0:
+            line += f"｜⚠ 空單5日大增、但大盤5日{past5:+.1f}%：一年回測之後5天平均只 +0.19%（平常 +0.93%），漲勢容易變鈍，認購別追高、持股留意"
+        elif d5 <= FUT_LO:
+            line += "｜空單5日大增（大盤也在跌，回測之後5天反而常反彈，只供參考）"
+        elif d5 >= FUT_HI:
+            line += "｜空單5日大減：一年回測之後5天平均 +1.70%，偏多"
+        else:
+            line += "｜變化不大，沒有特別訊號"
+        res.update({"last": k, "net": data[k], "d1": d1, "d5": d5, "past5": past5, "note": line + "（參考，不擋進場）"})
+        print(res["note"])
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    json.dump(res, open(p, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "update"
     if cmd == "probe":
@@ -214,5 +267,7 @@ if __name__ == "__main__":
         print("外資台指期淨口數", fx)
     elif cmd == "update":
         run(int(sys.argv[2]) if len(sys.argv) > 2 else 5)
+    elif cmd == "fut":
+        fut_update()
     elif cmd == "backfill":
         run(int(sys.argv[2]) if len(sys.argv) > 2 else 380)

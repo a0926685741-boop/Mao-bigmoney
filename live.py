@@ -257,7 +257,7 @@ class MarketWatch:
         against = [f"{c}（{'認購' if sd == 1 else '認售'}）" for c, sd in self.hold if sd != d]
         msg = f"加權 {p:,.2f}（{(p / prev - 1) * 100:+.2f}%）｜月線 {ma:,.0f}｜盤中狀態 {self.L[self.base]}→{self.L[st]}（未確認，收盤才算）\n{what}"
         if against:
-            msg += f"\n⚠ 跟你持股方向相反：{'、'.join(against)}\n防守選項：先減碼一半，或全部出場，把損失降到最低。"
+            msg += f"\n⚠ 跟你持股方向相反：{'、'.join(against)}\n防守：建議全部出場；想留反彈／續走空間，至少先減一半。"
             push(f"‼ 大盤{'轉弱' if d < 0 else '轉強'}：持股方向相反，先防守", msg, 5, ["rotating_light"])
         else:
             if not self.hold:

@@ -6,7 +6,7 @@
   - 單日漲跌超過門檻（預設 ±1.5%）
   - 加權指數 30分K 12MA／45MA 當天出現死叉／金叉
   - 週五：週K 狀態改變
-  對照 watch.txt 的持股方向：轉向跟持股相反＝最高優先（建議減碼）；其他＝高優先；沒事件＝靜音的每日狀態。
+  對照 watch.txt 的持股方向：轉向跟持股相反＝最高優先（建議全部出場，至少減一半）；其他＝高優先；沒事件＝靜音的每日狀態。
 推播主題從環境變數 NTFY_TOPIC 讀取（GitHub Secrets），不寫在程式裡。同一天只推一次（track/market_turn.json 記錄）。"""
 import json, os, sys, datetime as dt
 from cross import yahoo, sma, daily_trend, weekly, day, cfg, log
@@ -114,7 +114,7 @@ def compose(ev, s_now, s_prev, ma, close, chg, hold, wk_txt):
         lines.append("轉強訊號：" + "；".join(bull))
     if against:
         lines.append("⚠ 跟你持股方向相反：" + "、".join(against))
-        lines.append("防守選項：先減碼一半，或全部出場，保護已有的獲利／把損失降到最低。")
+        lines.append("防守：建議全部出場；想留反彈／續走空間，至少先減一半。")
         prio, title = 5, f"‼ 大盤{'轉弱' if bear else '轉強'}：持股方向相反，先防守"
     elif ev:
         prio, title = 4, f"⚠ 大盤{'轉弱' if len(bear) >= len(bull) else '轉強'}（收盤確認）"

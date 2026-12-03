@@ -21,6 +21,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: python3 inst.py update 5 || true   # 個股法人買賣超每天累積（失敗不影響交叉掃描）
+      - run: python3 inst.py fut || true        # 外資台指期淨未平倉 → track/inst/fut.json（盤前提醒用）
       - run: python3 cross.py
       - run: |
           git config user.name "bot"

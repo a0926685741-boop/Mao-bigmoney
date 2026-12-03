@@ -80,6 +80,43 @@ def exit_test(t, sid, side, dates, dclose, inst, dly_map):
     return hold, hold, False
 
 
+def market_events(mkt):
+    """加權日K：每天收盤後是否出現「轉弱」「轉強」事件（月線、狀態改變、單日 ±1.5%）"""
+    c = [x[4] for x in mkt]
+    ds = [day(x[0]).isoformat() for x in mkt]
+    ev = {}
+    def st(i):
+        if i < 21:
+            return 0
+        ma, mp = sum(c[i - 19:i + 1]) / 20, sum(c[i - 20:i]) / 20
+        return 1 if (c[i] > ma and ma > mp) else -1 if (c[i] < ma and ma < mp) else 0
+    for i in range(22, len(c)):
+        ma, mp = sum(c[i - 19:i + 1]) / 20, sum(c[i - 20:i]) / 20
+        chg = (c[i] / c[i - 1] - 1) * 100
+        dn = (c[i - 1] >= mp and c[i] < ma) or st(i) < st(i - 1) or chg <= -1.5
+        up = (c[i - 1] <= mp and c[i] > ma) or st(i) > st(i - 1) or chg >= 1.5
+        ev[ds[i]] = (-1 if dn and not up else 1 if up and not dn else 0)
+    return ev
+
+
+def defense(t, side, dates, dclose, mev, hold_days=5, cut=1.0):
+    """持有期間大盤出現跟部位相反的轉折 → 當天收盤減碼 cut（1＝全出、0.5＝減一半）；否則抱 hold_days 天"""
+    d = t["d"]
+    if d not in dates:
+        return None
+    j = dates.index(d)
+    if j + hold_days >= len(dates):
+        return None
+    px = t["px"]
+    hold = (dclose[j + hold_days] / px - 1) * 100 * side
+    for k in range(0, hold_days):
+        e = mev.get(dates[j + k], 0)
+        if e == -side:
+            early = (dclose[j + k] / px - 1) * 100 * side
+            return hold, cut * early + (1 - cut) * hold, True
+    return hold, hold, False
+
+
 def table(trades, title, lines, res):
     lines.append(f"\n===== {title} =====")
     out = {}
@@ -120,6 +157,8 @@ def main():
     _, _, mctx = daily_ctx(mkt)
     TR = {"A": [], "W": []}
     exits = {1: [], -1: []}
+    mev = market_events(mkt)
+    DEF = {(s_, c_): [] for s_ in (1, -1) for c_ in (1.0, 0.5)}
     for n, (sid, sym) in enumerate(sorted(syms.items())):
         daily = yahoo(sym, "1d", "2y")
         time.sleep(C["sleep"])
@@ -148,6 +187,10 @@ def main():
                 e = exit_test(tt, sid, side, dates_s, dclose, inst, dly_map)
                 if e:
                     exits[side].append(e)
+                for cut in (1.0, 0.5):
+                    r_ = defense(tt, side, dates_s, dclose, mev, 5, cut)
+                    if r_:
+                        DEF[(side, cut)].append(r_)
         if n % 25 == 0:
             log("進度", n, round(time.time() - t0), "秒")
 
@@ -174,6 +217,26 @@ def main():
         lines.append(f"  全部抱5天 {h['win']:.0f}%/{h['avg']:+.2f}　全部用出場規則 {x['win']:.0f}%/{x['avg']:+.2f}")
         if ht and xt:
             lines.append(f"  只看觸發的：抱5天 {ht['win']:.0f}%/{ht['avg']:+.2f}　提早出 {xt['win']:.0f}%/{xt['avg']:+.2f}")
+
+    # 二之二、大盤轉折防守
+    lines.append("\n===== 大盤轉折防守：持有中大盤出現反向轉折（跌破/站上月線、狀態改變、單日 ±1.5%）就當天收盤減碼 vs 抱 5 天 =====")
+    for side, nm in ((1, "認購"), (-1, "認售")):
+        for cut, cn in ((1.0, "全部出場"), (0.5, "減碼一半")):
+            E = DEF[(side, cut)]
+            if not E:
+                continue
+            trig = [e for e in E if e[2]]
+            h, x = stats([e[0] for e in E]), stats([e[1] for e in E])
+            ht, xt = stats([e[0] for e in trig]), stats([e[1] for e in trig])
+            worst_h = sorted(e[0] for e in E)[:max(1, len(E) // 10)]
+            worst_x = sorted(e[1] for e in E)[:max(1, len(E) // 10)]
+            res.setdefault("大盤防守", {})[f"{nm}｜{cn}"] = {"n": len(E), "觸發%": round(len(trig) / len(E) * 100, 1), "抱5天": h, "防守": x,
+                                                         "觸發者抱": ht, "觸發者防守": xt}
+            lines.append(f"{nm}｜{cn}：{len(E)} 筆，持有中遇到反向轉折 {len(trig)} 筆（{len(trig) / len(E) * 100:.0f}%）")
+            lines.append(f"  全部：抱5天 {h['win']:.0f}%/{h['avg']:+.2f}　用防守 {x['win']:.0f}%/{x['avg']:+.2f}")
+            if ht and xt:
+                lines.append(f"  只看遇到轉折的：抱5天 {ht['win']:.0f}%/{ht['avg']:+.2f}　防守 {xt['win']:.0f}%/{xt['avg']:+.2f}")
+            lines.append(f"  最差 10% 交易平均：抱5天 {sum(worst_h) / len(worst_h):+.2f}%　防守 {sum(worst_x) / len(worst_x):+.2f}%")
 
     # 三、外資台指期
     lines.append("\n===== 外資台指期淨未平倉（口）變化 vs 加權指數之後漲跌 =====")

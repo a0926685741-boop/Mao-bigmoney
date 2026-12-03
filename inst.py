@@ -55,9 +55,22 @@ def twse(d):
 
 
 def tpex(d):
-    """櫃買中心：上櫃個股外資、投信買賣超股數（新版 API；失敗再試舊版）"""
+    """櫃買中心：上櫃個股外資、投信買賣超股數（舊版 API 已驗證可用，先用；失敗再試新版）"""
+    roc = f"{d.year - 1911}/{d.strftime('%m/%d')}"
     try:
-        j = get(f"https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade?type=Daily&sect=EW&date={d.strftime('%Y/%m/%d')}&response=json")
+        j = get(f"https://www.tpex.org.tw/web/stock/3insti/daily_trade/3itrade_hedge_result.php?l=zh-tw&o=json&se=EW&t=D&d={roc}", tries=2)
+        rows = j.get("aaData") or []
+        if rows:
+            out = {}
+            for r in rows:   # 舊版欄位：代號,名稱,外資買,賣,買賣超,…,投信買,賣,買賣超（第 4、13 欄）
+                a, b = num(r[4]), num(r[13])
+                if a is not None and b is not None:
+                    out[str(r[0]).strip()] = [round(a / 1000), round(b / 1000)]
+            return out, "舊版（固定欄位 4、13）"
+    except Exception:
+        pass
+    try:
+        j = get(f"https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade?type=Daily&sect=EW&date={d.strftime('%Y/%m/%d')}&response=json", tries=1)
         t = (j.get("tables") or [{}])[0]
         f, rows = t.get("fields") or [], t.get("data") or []
         if rows and f:

@@ -1,0 +1,32 @@
+name: inst
+# 個股法人買賣超（證交所、櫃買）歷史快取 track/inst/。手動執行可輸入參數（probe 日期／backfill 天數／update 天數）；不需要任何金鑰
+on:
+  workflow_dispatch:
+    inputs:
+      args:
+        description: "參數，例如：probe 2026-12-02 ／ backfill 380 ／ update 5"
+        default: "update 5"
+concurrency:
+  group: inst
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  i:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - env:
+          ARGS: ${{ inputs.args }}
+        run: python3 inst.py $ARGS
+      - run: |
+          git config user.name "bot"
+          git config user.email "bot@users.noreply.github.com"
+          mkdir -p track/inst && git add track/inst
+          git diff --cached --quiet && exit 0
+          git commit -m "inst"
+          for i in 1 2 3 4 5; do git pull --rebase origin main && git push && break; sleep $((RANDOM % 10 + 5)); done

@@ -471,7 +471,7 @@ date,code,name,pass,score,nkeys,close,hits,nodata,modes
 2026-12-07,2330,台積電,1,3,11,2140.0,c2|c13|c3|dtx,c5|c12,"c2:m,c11:b,c13:m,c3:m,c1:b,c5:b,c12:b,d7:b,d14:b,d15:b,grp:b"
 2026-12-07,2337,旺宏,1,3,11,66.9,c2|c13|c3,c5|c12,"c2:m,c11:b,c13:m,c3:m,c1:b,c5:b,c12:b,d7:b,d14:b,d15:b,grp:b"
 2026-12-07,2357,華碩,1,3,11,750.0,c2|c13|c3|hmm|dtx,c5|c12,"c2:m,c11:b,c13:m,c3:m,c1:b,c5:b,c12:b,d7:b,d14:b,d15:b,grp:b"
-2026-12-07,2374,佳能,1,3,11,44.6,c2|c13|c3|hmm|dtx,c5|c12,"c2:m,c11:b,c13:m,c3:m,c1:b,c5:b,c12:b,d7:b,d14:b,d15:b,grp:b"
+2026-12-07,2374,佳能,1,3,11,44.6,c2|c13|c3|hmm,c5|c12,"c2:m,c11:b,c13:m,c3:m,c1:b,c5:b,c12:b,d7:b,d14:b,d15:b,grp:b"
 2026-12-07,2376,技嘉,1,3,11,240.0,c2|c13|c3|dtx,c5|c12|grp,"c2:m,c11:b,c13:m,c3:m,c1:b,c5:b,c12:b,d7:b,d14:b,d15:b,grp:b"
 2026-12-07,2382,廣達,1,3,11,262.0,c2|c13|c3|hmm|dtx,c5|c12,"c2:m,c11:b,c13:m,c3:m,c1:b,c5:b,c12:b,d7:b,d14:b,d15:b,grp:b"
 2026-12-07,2436,偉詮電,1,3,11,47.2,c2|c13|c3|hmm,c5|c12,"c2:m,c11:b,c13:m,c3:m,c1:b,c5:b,c12:b,d7:b,d14:b,d15:b,grp:b"

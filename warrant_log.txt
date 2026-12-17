@@ -1,5 +1,5 @@
-TWSE 20261216 0999 C 39121
-TWSE 20261216 0999P P 2192
-TWSE built 15393
-TPEX built 2525
-done warrants 4977 underlyings 618 hist tw days 25 ot days 19
+TWSE 20261217 0999 C 39240
+TWSE 20261217 0999P P 2187
+TWSE built 17469
+TPEX built 2917
+done warrants 5138 underlyings 641 hist tw days 25 ot days 20

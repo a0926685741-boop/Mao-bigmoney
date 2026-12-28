@@ -1,8 +1,6 @@
 ## 美股
 ## 台指期夜盤
-   失敗 HTTPError: HTTP Error 403: Forbidden
 ## 外資期貨
-   失敗 HTTPError: HTTP Error 403: Forbidden
 ## 匯率
 ## 大盤融資
 ## 釘選股 00631L,2301,2376

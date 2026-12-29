@@ -1623,7 +1623,7 @@ date,code,name,pass,score,nkeys,close,hits,nodata,modes
 2026-12-29,3037,欣興,1,4,11,608.0,c2|c13|c3|grp|hmm,c5|c12,"c2:m,c11:b,c13:m,c3:m,c1:b,c5:b,c12:b,d7:b,d14:b,d15:b,grp:b"
 2026-12-29,3163,波若威,1,4,11,355.0,c2|c13|c3|grp|hmm,c5|c12|d15,"c2:m,c11:b,c13:m,c3:m,c1:b,c5:b,c12:b,d7:b,d14:b,d15:b,grp:b"
 2026-12-29,3189,景碩,1,4,11,391.5,c2|c13|c3|grp|hmm,c5|c12,"c2:m,c11:b,c13:m,c3:m,c1:b,c5:b,c12:b,d7:b,d14:b,d15:b,grp:b"
-2026-12-29,3211,順達,1,4,11,162.5,c2|c13|c3|grp|hmm,c5|c12|d15,"c2:m,c11:b,c13:m,c3:m,c1:b,c5:b,c12:b,d7:b,d14:b,d15:b,grp:b"
+2026-12-29,3211,順達,1,4,11,162.5,c2|c13|c3|grp|hmm,c5|c12|d15|dtx,"c2:m,c11:b,c13:m,c3:m,c1:b,c5:b,c12:b,d7:b,d14:b,d15:b,grp:b"
 2026-12-29,3234,光環,1,4,11,118.0,c2|c13|c3|grp|hmm,c5|c12|d15,"c2:m,c11:b,c13:m,c3:m,c1:b,c5:b,c12:b,d7:b,d14:b,d15:b,grp:b"
 2026-12-29,3450,聯鈞,1,4,11,273.0,c2|c13|c3|grp|hmm,c5|c12,"c2:m,c11:b,c13:m,c3:m,c1:b,c5:b,c12:b,d7:b,d14:b,d15:b,grp:b"
 2026-12-29,4577,達航科技,1,4,11,83.8,c2|c13|c3|grp,c5|c12|d15,"c2:m,c11:b,c13:m,c3:m,c1:b,c5:b,c12:b,d7:b,d14:b,d15:b,grp:b"
